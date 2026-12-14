@@ -12,7 +12,7 @@
 UV_CONFIG_FILE := $(CURDIR)/uv.toml
 export UV_CONFIG_FILE
 
-.PHONY: default install lint lint-check test upgrade build clean
+.PHONY: default install lint lint-check test check upgrade build clean
 
 default: install lint test
 
@@ -28,6 +28,9 @@ lint-check:
 
 test:
 	uv run pytest
+
+# Verify-only handoff gate, matching CI (does not modify files).
+check: lint-check test
 
 upgrade:
 	uv sync --upgrade --all-extras --all-groups

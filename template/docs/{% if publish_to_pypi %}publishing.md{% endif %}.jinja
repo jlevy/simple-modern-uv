@@ -1,0 +1,234 @@
+# Publishing Releases
+
+Publish `{{ package_name }}` to [**PyPI**](https://pypi.org/) from GitHub Actions.
+This uses the [**simple-modern-uv**](https://github.com/jlevy/simple-modern-uv) release
+workflow.
+
+Thanks to [uv-dynamic-versioning](https://github.com/ninoseki/uv-dynamic-versioning/)
+and [`.github/workflows/publish.yml`](../.github/workflows/publish.yml), creating a
+published GitHub Release (for example `v0.1.0`) validates the commit, builds the source
+and wheel distributions from locked inputs, smoke-tests the wheel outside the source
+tree, and publishes those exact files to PyPI through OIDC Trusted Publishing.
+
+## First-Time Setup
+
+These steps assume you already have a GitHub repository with your code pushed.
+If not, create an **empty** GitHub repository (no README, no `.gitignore`, no license;
+the template already provides these) and push your code to it.
+See the
+[simple-modern-uv README](https://github.com/jlevy/simple-modern-uv#option-2-use-copier-and-git-yourself)
+for details.
+
+1. **Get a PyPI account** at [pypi.org](https://pypi.org/) and sign in.
+
+2. **Confirm the package name is available:**
+
+   - Check <https://pypi.org/project/{{ package_name }}/> so you know the name is free.
+
+   - If needed, update `[project].name` in `pyproject.toml`.
+
+3. **Create the `pypi` environment on GitHub:**
+
+   - Open repository **Settings → Environments** and create an environment named `pypi`.
+
+   - For a multi-maintainer repository where not every writer should publish, add
+     deployment branch/tag protection (for example tag pattern `v*`) and/or required
+     reviewers on `pypi`, and protect release tags with a GitHub tag ruleset.
+     A release-only workflow trigger and environment name isolate the OIDC credential
+     into the `publish` job, but they do not by themselves restrict who can create a
+     release tag.
+
+4. **Authorize the repository as a PyPI Trusted Publisher:**
+
+   - Open [PyPI’s publishing settings](https://pypi.org/manage/account/publishing/) and
+     register a new pending trusted publisher under **Trusted Publisher Management**:
+
+     - PyPI project name: `{{ package_name }}`
+
+     - Owner: `{{ package_github_org }}`
+
+     - Repository: `{{ package_name }}`
+
+     - Workflow name: `publish.yml`
+
+     - Environment name: `pypi`
+
+   If your GitHub repository name differs from the package name, enter the GitHub
+   repository name in the Repository field; PyPI matches it against the OIDC token and a
+   mismatch fails at publish time.
+
+   An existing Trusted Publisher with a blank environment remains compatible but is
+   unconstrained. Update it to `pypi` in PyPI’s publishing settings to enforce the
+   environment binding.
+
+5. **Create a release on GitHub:**
+
+   - Commit and push your code, and confirm CI is green on `main`.
+
+   - Open **Releases → Draft a new release**, create tag `v0.1.0`, add release notes,
+     and publish the release.
+
+6. **Confirm publication on PyPI:**
+
+   - Watch the `Publish to PyPI` workflow in the Actions tab.
+
+   - Once it finishes, confirm the release appears at
+     <https://pypi.org/project/{{ package_name }}/>.
+
+## Publishing Subsequent Releases
+
+Follow this checklist for each new release.
+
+### Pre-Release Checklist
+
+1. **Cut the release from an up-to-date `main`:**
+
+   ```shell
+   git checkout main
+   git pull origin main
+   git status  # confirm a clean working tree
+   ```
+
+2. **Verify all changes are committed and pushed:**
+
+   ```shell
+   git log origin/main..HEAD  # should be empty if pushed
+   ```
+
+3. **Run the verify-only quality gate and build locally:**
+
+   ```shell
+   make check
+   make build
+   git diff --exit-code
+   ```
+
+4. **Confirm CI is passing on `main`:**
+
+   ```shell
+   gh run list --branch main --limit 3
+   ```
+
+   The most recent run for the commit you are about to tag must be green (a superseded
+   older failure is fine).
+
+5. **Determine the new version number:**
+
+   ```shell
+   gh release list --limit 1
+   ```
+
+   Use [semantic versioning](https://semver.org/):
+
+   - **Patch** (`v0.5.8` → `v0.5.9`): bug fixes and minor changes
+
+   - **Minor** (`v0.5.9` → `v0.6.0`): backward-compatible features
+
+   - **Major** (`v0.6.0` → `v1.0.0`): breaking changes
+
+### Create the Release
+
+6. **Review changes since the last release:**
+
+   ```shell
+   LAST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName')
+   git log "${LAST_TAG}..HEAD" --oneline
+   git diff "${LAST_TAG}..HEAD"
+   ```
+
+7. **Write the release notes in a file, then create the release:**
+
+   Author the notes as plain Markdown in a file (see
+   [Release Notes Format](#release-notes-format) below), then pass it with
+   `--notes-file`. Writing the notes in a file keeps the shell out of the way: release
+   notes routinely contain backticks and `$`, which a shell heredoc can evaluate or
+   expand. End the notes with a concrete compare link built from the actual tags.
+
+   ```shell
+   NEW_TAG="vX.Y.Z"  # Replace with the actual version
+
+   gh release create "${NEW_TAG}" --title "${NEW_TAG}" --notes-file release-notes.md
+   ```
+
+   Alternatively, pass `--generate-notes` for GitHub’s auto-generated notes.
+
+8. **Verify the published release:**
+
+   ```shell
+   gh run list --workflow=publish.yml --limit 1
+   ```
+
+   Confirm the release appears at <https://pypi.org/project/{{ package_name }}/>. Then
+   smoke-test that the published package resolves and installs cleanly from PyPI. If
+   this project exposes a CLI:
+
+   ```shell
+   uvx --isolated {{ package_name }}==X.Y.Z --version
+   ```
+
+## Recovery
+
+- **Transient publish failure (nothing on PyPI):** The `build` job retains `dist/` for 7
+  days. Click **Re-run failed jobs** on the failed `Publish to PyPI` workflow run to
+  retry `publish` with the exact validated artifacts.
+  Never move a tag after any artifact has become public.
+
+- **Defective published release:** PyPI versions are immutable and cannot be replaced or
+  reused. Yank the defective version in PyPI’s release management UI, note the issue in
+  the GitHub Release notes, fix the defect on `main`, and cut a new patch release.
+
+- **Optional PEP 740 attestations:** The workflow publishes with `uv publish` by default
+  and prints `sha256sum dist/*` in both `build` and `publish` logs for auditability.
+  If you want PyPI PEP 740 provenance attestations before native `uv publish`
+  attestation generation stabilizes, switch the final upload step to the reviewed
+  `pypa/gh-action-pypi-publish` pin commented inside `publish.yml`.
+
+## Release Notes Format
+
+```markdown
+## What's Changed
+
+### Bug Fixes
+
+**Short title of fix**
+
+Description of what was fixed and why it matters.
+
+### New Features
+
+**Short title of feature**
+
+Description of the new capability.
+
+### Breaking Changes
+
+**Short title of breaking change**
+
+Description of what changed and how to migrate.
+
+### Full Changelog
+
+https://github.com/{{ package_github_org }}/{{ package_name }}/compare/vPREVIOUS...vNEW
+```
+
+Guidelines:
+
+- Use `## What's Changed` as the top-level heading.
+
+- Group changes under `### Bug Fixes`, `### New Features`, and `### Breaking Changes` as
+  appropriate.
+
+- Use `**bold**` for short titles of individual changes, and include technical details
+  only when useful to consumers.
+
+- End with the concrete Full Changelog compare link.
+  For small releases, a concise bullet list is sufficient.
+
+* * *
+
+*This file was built with
+[simple-modern-uv](https://github.com/jlevy/simple-modern-uv).*
+
+<!-- This document follows common-doc-guidelines.md.
+See github.com/jlevy/practical-prose and review guidelines before editing.
+-->
