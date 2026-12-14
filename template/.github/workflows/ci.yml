@@ -5,11 +5,11 @@ name: CI
 
 on:
   push:
-    # Use ["main", "master"] for CI only on the default branch.
-    # Use ["**"] for CI on all branches.
+    # Restrict push validation to the default branch so PR branches do not run
+    # duplicate push + pull_request workflows.
     branches: ["main", "master"]
+  # Run on all pull requests (including stacked PRs targeting feature bases).
   pull_request:
-    branches: ["main", "master"]
 
 permissions:
   contents: read
