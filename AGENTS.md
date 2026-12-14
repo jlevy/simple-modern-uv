@@ -60,14 +60,17 @@ Recorded 2026-12-14.
 
 ## Build and Test
 
-This is a [Copier](https://copier.readthedocs.io) template repo, not a Python project
-itself; there is no `pyproject.toml` to sync at the root.
-Validation means rendering the template and exercising the render:
+This is a [Copier](https://copier.readthedocs.io) template repo, not an installable
+Python package itself (the root `pyproject.toml` holds only Ruff settings).
+Validation means running the local quality gate, rendering the template, and exercising
+the render:
 
 ```bash
-# Auto-format all Markdown docs (including *.md.jinja); check-only variant for CI:
+# Auto-format all Markdown docs (including *.md*.jinja); verify-only gate for CI:
 make format
+make check
 make format-check
+make test-scripts
 
 # Render the template non-interactively (smoke test):
 SMOKE_DIR=$(mktemp -d)
