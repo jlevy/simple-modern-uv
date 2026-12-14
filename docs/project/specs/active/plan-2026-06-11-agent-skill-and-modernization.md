@@ -1,6 +1,6 @@
 # Feature: Agent Skill and Template Modernization
 
-**Date:** 2026-06-11 (last updated 2026-08-14, post-implementation)
+**Date:** 2026-06-11 (last updated 2026-12-14, post-implementation)
 
 **Author:** Joshua Levy (with agent assistance)
 
@@ -158,7 +158,7 @@ core-toolchain aligned rather than template-managed.
 The user pastes one thing into a compatible agent (both variants in the README):
 
 ```
-npx --yes skills@1.5.18 add jlevy/simple-modern-uv --skill simple-modern-uv --yes
+npx --yes skills@1.9.1 add jlevy/simple-modern-uv --skill simple-modern-uv --yes
 ```
 
 > Use the simple-modern-uv skill to start a new Python project called acme-widgets.
@@ -403,15 +403,29 @@ See the
 [v0.5.0 supply-chain manifest](../../research/research-v0.5.0-supply-chain-manifest.md)
 and the maintained [uv changes research](../../research/research-uv-changes.md).
 
+**2026-12-14 follow-up (v0.6.0):** advances the frozen toolchain to uv 0.13.10
+(requiring `>=0.13.0,<0.14`), Python 3.11–3.15, `astral-sh/setup-uv v10.4.0` with
+`require-checksums: true`, Hatchling 1.33.0, uv-dynamic-versioning 0.14.1, Ruff
+`>=0.17.6`, BasedPyright `>=1.40.2`, pytest `>=9.2.0`, Copier `9.19.1`, Flowmark
+`0.4.0`, and `skills@1.9.1`. Applies modern `ci-and-gates-rules` and
+`release-engineering-rules`: PR-only cancelling concurrency, explicit job timeouts,
+default-branch-only cache saves, three-job `validate → build → publish` OIDC release
+pipeline (`cache-mode: none`, `queue: max`, `environment: pypi`, wheel smoke test),
+explicit Hatch sdist allowlist, `make check`, tightened `E402`/BasedPyright ignore
+defaults, tested Python CI gate scripts with negative probes, `publish-preflight`, and
+direct multi-release `update-path` tests (`v0.5.0`, `v0.4.0`, `v0.2.20`). See the
+[v0.6.0 supply-chain manifest](../../research/research-v0.6.0-supply-chain-manifest.md)
+and the maintained [uv changes research](../../research/research-uv-changes.md).
+
 ### D7. Keep BasedPyright and Refresh the Research
 
 Per the [type-checker research](../../research/research-python-type-checkers.md)
-(updated 2026-06-01), BasedPyright remains the default: it inherits Pyright’s ~98%
-typing-spec conformance while ty is still beta and materially behind.
-The review re-checks conformance data and ty/Pyrefly status, and re-reviews the
-commented-out rule toggles in `pyproject.toml.jinja` against current BasedPyright
-defaults. The 2026-08-14 freeze keeps the `>=1.39.9` floor because 1.39.10 missed the
-cutoff. No checker switch.
+(updated 2026-12-14), BasedPyright (`>=1.40.2`) remains the v0.6.0 default.
+Astral’s `ty` reached stable 1.0.0 on 2026-12-01 (~95% typing conformance) and `1.4.0`
+on 2026-12-10, meeting the earlier re-evaluation threshold, but remains inside the
+14-day supply-chain cool-off at the 2026-12-14 freeze.
+Evaluating a potential default switch to `ty 1.x` is tracked as a dedicated follow-up
+once it clears cool-off.
 
 ## Implementation Plan
 

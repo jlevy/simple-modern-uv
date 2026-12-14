@@ -22,7 +22,7 @@ file must be copied verbatim.
 | Tests | pytest dependencies and settings, `tests/`, test Make target | Preserve the existing test layout and plugins unless they conflict |
 | GitHub Actions CI | pinned checkout/setup-uv actions, Python matrix, locked install, lint and test steps | Requires commands and lock policy that work locally; adapt rather than duplicate an existing workflow |
 | Packaging and versions | Hatchling, uv-dynamic-versioning, locked build group, tag-derived versions | Material release-model change; require explicit user agreement before replacing another backend or version source |
-| PyPI publishing | OIDC workflow and `docs/publishing.md` | Requires compatible packaging/versioning and explicit intent to publish; omit for private projects and unpublished apps |
+| PyPI publishing | Three-job OIDC workflow (`validate → build → publish`), `pypi` environment, and `docs/publishing.md` | Requires compatible packaging/versioning and explicit intent to publish; omit for private projects and unpublished apps |
 | Developer docs | README links plus installation, development, and publishing guides | Merge useful sections; never replace substantive project documentation with template placeholders |
 | Supply-chain policy | 14-day resolution cool-off, reviewed pins, checksums, full action SHAs, locked CI | Apply to the package runner and CI paths actually adopted by the project |
 | Template lineage | `.copier-answers.yml` | **Never adopt ad hoc.** It is valid only after a deliberate full migration or fresh render |

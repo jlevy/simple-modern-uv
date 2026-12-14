@@ -211,7 +211,7 @@ The template includes a few **starter docs** for you, collaborators, and users:
 - [development.md](https://github.com/jlevy/simple-modern-uv/blob/main/template/docs/development.md.jinja)
   covers basic developer workflows.
 
-- [publishing.md](https://github.com/jlevy/simple-modern-uv/blob/main/template/docs/publishing.md)
+- [publishing.md](https://github.com/jlevy/simple-modern-uv/blob/main/template/docs/%7B%25%20if%20publish_to_pypi%20%25%7Dpublishing.md%7B%25%20endif%20%25%7D.jinja)
   covers how to publish your project to PyPI.
 
 If you haven’t done it before, publishing a package to PyPI can be a bit confusing,
@@ -262,20 +262,18 @@ that works with Cursor and other VSCode forks.
 So I have now switched this template to use BasedPyright.
 (But please file an issue if you have better suggestions.)
 
-One newer option worth watching is [**ty**](https://github.com/astral-sh/ty), Astral’s
-own type checker (from the makers of uv and ruff), written in Rust.
-It’s extremely fast, often 10–60x faster than Mypy or Pyright, and ships a language
-server with extensions for VSCode, PyCharm, Neovim, and other editors.
-As of mid-2026 it’s still in [beta](https://astral.sh/blog/ty) and on `0.0.x`
-versioning, so its API and diagnostics can change between releases.
-It also doesn’t yet match BasedPyright on
-[typing-spec coverage](https://pydevtools.com/handbook/explanation/how-do-mypy-pyright-and-ty-compare/)
-or strictness: Astral is still filling in the long tail of typing features and
-first-class support for libraries like Pydantic and Django.
-For now this template stays on BasedPyright for its maturity and more complete checks.
-But ty is a strong contender that fits naturally with uv, and this recommendation may
-change once ty reaches comparable coverage.
-For the full comparison and the objective conformance data behind this, see the
+Two newer Rust type checkers are worth watching:
+[**ty**](https://github.com/astral-sh/ty) (from Astral, the makers of uv and ruff) and
+[**Pyrefly**](https://pyrefly.org/) (from Meta).
+Both are dramatically faster than Mypy or Pyright and ship open-source language servers
+for VSCode, Cursor, PyCharm, Neovim, and other editors.
+`ty` reached stable [1.0.0](https://github.com/astral-sh/ty/releases/tag/1.0.0) in
+December 2026, raising its typing-spec conformance to ~95% and adding built-in support
+for Pydantic, Django, attrs, and pytest.
+For this release the template stays on BasedPyright (`1.40.x`) while `ty 1.x` clears the
+14-day supply-chain cool-off and undergoes end-to-end validation on real downstream
+projects, and this default will be re-evaluated in the next cycle.
+For the full comparison and conformance data behind this, see the
 [type-checker research doc](docs/project/research/research-python-type-checkers.md).
 
 ## What Does This Template Not Include?
@@ -441,20 +439,26 @@ guidebook of concrete recipes for npm, PyPI, and other ecosystems.
 **If you use this template, follow it.** Its key defaults, which this template also
 follows:
 
-- **Cooling-off period:** Don’t install or upgrade to a release less than 14 days old
-  (most malicious publishes are caught within days).
+- **Cooling-off period:** As a balanced default, don’t install or upgrade to a release
+  less than 14 days old unless a reviewed exception applies; the delay targets the
+  window when newly compromised or broken releases are most likely to be caught and
+  yanked, though age alone is not proof a release is safe.
   uv supports a relative
   [dependency cooldown](https://docs.astral.sh/uv/concepts/resolution/#dependency-cooldowns)
   such as `"14 days"`; this template sets it in generated `uv.toml`, and standard
   Makefile and CI workflows select that checked-in file explicitly via `UV_CONFIG_FILE`
-  so ambient user settings cannot make `uv.lock` nonportable.
+  so ambient user settings cannot make `uv.lock` nonportable or downgrade stricter
+  project cooldowns.
+  Keep approved fresh-release exceptions package-scoped in `uv.toml` via
+  `exclude-newer-package` so the global gate stays intact.
 
 - **Vet what you add:** Only add dependencies you can verify upstream, and prefer a
-  little first-party code over pulling in a new dependency.
+  little well-tested first-party code over pulling in an unnecessary dependency.
 
-- **Pin and lock:** Commit your `uv.lock` and pin GitHub Actions to full commit SHAs.
-  Treat a version tag as immutable only after verifying that release state through the
-  GitHub API.
+- **Pin, lock, and isolate publishing:** Commit your `uv.lock`, pin GitHub Actions to
+  full commit SHAs with `require-checksums: true` on `setup-uv`, keep release workflows
+  at `cache-mode: none`, and isolate PyPI OIDC credentials in a dedicated `publish` job
+  bound to `environment: pypi` with no repository checkout.
 
 See [updating.md](updating.md#supply-chain-hygiene) for how this template applies these.
 

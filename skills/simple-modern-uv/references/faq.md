@@ -45,6 +45,25 @@ The template gives Flowmark ownership of Markdown and sets
 Add that setting when updating a project that adopted Ruff separately or predates this
 template policy.
 
+## Lint or BasedPyright Fails After a Template Update (`E402`, Ignore Comments)
+
+Recent template updates tightened two defaults in `pyproject.toml`: Ruff no longer
+ignores `E402` (module-level import not at top of file), and BasedPyright no longer
+disables `reportIgnoreCommentWithoutRule` or `reportUnnecessaryTypeIgnoreComment`.
+Because Copier applies clean hunks to untouched template lines, updating an existing
+project can surface pre-existing code immediately on `make check`.
+
+Note that BasedPyright defaults `enableTypeIgnoreComments` to false, so the common
+trigger is an unqualified `# pyright: ignore` (rather than `# type: ignore`), or a
+suppression whose error is already gone.
+
+Fix the code where practical: move imports to the top of the module, qualify real
+suppressions with their exact rule (`# pyright: ignore[reportUnknownMemberType]`), and
+delete unnecessary suppressions.
+If legacy code cannot be cleaned up immediately, keep the global defaults strict and add
+a scoped override (for example `[tool.ruff.lint.per-file-ignores]`) with a comment and
+tracker ID to ratchet out later.
+
 ## BasedPyright Erupts with Hundreds of Errors on Legacy Code
 
 Expected on first run over older code.
@@ -80,8 +99,14 @@ see “Reconciling New Questions on Update” in [customize.md](customize.md).
 
 ## Publish Workflow Fails with OIDC or Permission Errors
 
-The one-time PyPI Trusted Publisher setup hasn’t been done for this repo (or the
-workflow filename doesn’t match what PyPI was told).
+Check three things in order:
+
+1. The `pypi` environment exists in GitHub repository **Settings → Environments**.
+2. The one-time PyPI Trusted Publisher matches the exact GitHub owner, **repository
+   name** (not package name if they differ), workflow filename (`publish.yml`), and
+   environment name (`pypi`).
+3. The run was triggered by a published GitHub Release (`release: [published]`).
+
 Follow `docs/publishing.md` in the project; no API tokens are needed.
 
 ## Lockfile Resolution Seems Stale or Refuses a Brand-New Release
@@ -90,12 +115,17 @@ The checked-in `uv.toml` sets a 14-day supply-chain cooling-off window, so relea
 newer than that are deliberately invisible.
 The Makefile and CI select that file exclusively with `UV_CONFIG_FILE`, keeping
 `uv.toml` as the single source of truth so stricter project cooldowns are never silently
-overridden. This is a feature; don’t remove it to get a day-old package or let ambient
-user settings change the lock.
-Use the project’s standard commands when debugging resolution differences; for an
-approved fresh-release exception, add a package-scoped `exclude-newer-package` entry in
-`uv.toml` (a timestamped cutoff for third-party releases, or `false` only for a standing
-first-party exemption) and commit `uv.toml` with `uv.lock`.
+overridden.
+This is a balanced default against newly compromised or broken releases; do not disable
+the global gate to pull in a fresh package.
+
+For an approved exception (such as a CVE fix or a first-party package you maintain), add
+a package-scoped entry in `uv.toml` (for example
+`exclude-newer-package = { my-pkg = "2026-12-14T18:00:00Z" }` for a third-party release,
+or `false` only for a standing first-party exemption), resolve only that package with
+`UV_CONFIG_FILE="$PWD/uv.toml" uv lock --upgrade-package my-pkg`, and commit `uv.toml`
+and `uv.lock` together so `--locked` CI stays reproducible.
+Remove time-bounded third-party exceptions once the release clears the normal window.
 
 ## Tests Pass Locally but CI Fails on a Python Version
 

@@ -141,8 +141,8 @@ If legacy code produces a wall of errors, see the FAQ: relax first, ratchet late
 
 ```bash
 make install               # creates uv.lock; commit it
-make lint                  # codespell, ruff, and basedpyright
-make test
+make lint                  # auto-fixes codespell and ruff, then runs basedpyright
+make check                 # verify-only lint-check + pytest, matching CI
 make build                 # only if publishing
 ```
 

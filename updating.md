@@ -8,10 +8,13 @@ There are two repos involved:
 
 - **Template repo** (`jlevy/simple-modern-uv`): The Copier template source.
   All version changes start here.
-  This repo’s own CI (`.github/workflows/ci.yml`) makes PRs self-validating: it renders
-  the template (default and non-default options), runs the full lint/test/build cycle on
-  the render, runs the update-path test from the previous release tag, and validates the
-  agent skill (`skills/simple-modern-uv/`).
+  This repo’s own CI (`.github/workflows/ci.yml`) makes PRs self-validating: it runs
+  unit-tested CI gate validators (with negative probes), renders the template across
+  default/non-default variants and floor/ceiling Python versions, runs the full
+  lint/test/build/sdist/wheel-smoke cycle on each render, preflights the zero-scope
+  publish environment, runs direct update-path tests from the previous release and
+  representative historical tags, and validates the agent skill
+  (`skills/simple-modern-uv/`).
 - **Downstream project(s)**: Projects created from the template (e.g.
   [`jlevy/simple-modern-uv-template`](https://github.com/jlevy/simple-modern-uv-template)).
   These pull updates via `copier update` and have CI configured to run linting and tests
@@ -137,7 +140,11 @@ Apply the same cutoff to direct and transitive packages and disable lifecycle sc
 Check GitHub Action releases and their tag targets:
 
 - `actions/checkout`: <https://github.com/actions/checkout/releases>
+- `actions/upload-artifact`: <https://github.com/actions/upload-artifact/releases>
+- `actions/download-artifact`: <https://github.com/actions/download-artifact/releases>
 - `astral-sh/setup-uv`: <https://github.com/astral-sh/setup-uv/releases>
+- `pypa/gh-action-pypi-publish` (documented PEP 740 alternative):
+  <https://github.com/pypa/gh-action-pypi-publish/releases>
 
 Pin every active action to its full commit SHA and keep the reviewed version in a
 comment.
@@ -157,28 +164,46 @@ And check if new Python versions should be added to the test matrix.
 These practices follow
 [supply-chain-hardening](https://github.com/jlevy/supply-chain-hardening), the
 recommended guide for this template; see it for the full rationale and per-ecosystem
-recipes.
+recipes. The template uses the guide’s balanced baseline.
+Use strict mode when reviewing an untrusted repository or when the runner has broader
+production or publishing authority.
 
-Follow a **cooling-off period**: do not adopt any release published within the last 14
-days. Fresh releases are the most likely to be yanked, to carry regressions, or (rarely)
-to be a compromised/typosquatted artifact that hasn’t yet been caught.
-Prefer the latest version that is both at least 14 days old and has had subsequent patch
-releases without being yanked.
+Follow a **cooling-off period**: by default, do not adopt a registry artifact uploaded
+within the last 14 days.
+The delay targets the window when a compromised, typosquatted, or broken release is most
+likely to be detected and removed; it is not evidence that an older release is
+trustworthy. Prefer the latest version that is both at least 14 days old and has had
+subsequent patch releases without being yanked.
 Generated `uv.toml` enforces a 14-day cool-off window (the pinned uv accepts the
 relative duration `"14 days"` directly); the generated Makefile and CI select `uv.toml`
-explicitly via `UV_CONFIG_FILE`, and the repository Makefile sets `UV_EXCLUDE_NEWER`.
-Keep `uv.toml` as the primary safe default for direct uv commands; environment variables
-remain explicit per-invocation overrides.
+explicitly via `UV_CONFIG_FILE`, and the repository Makefile and CI set
+`UV_EXCLUDE_NEWER` (since this template repository has no root `uv.toml`).
+Keep `uv.toml` as the single source of truth for generated projects; environment
+variables remain explicit per-invocation overrides.
 
-For every changed item, verify the canonical repository and maintainer, inspect all
-intervening release notes and source changes, record registry hashes or attestations,
-confirm the release is not yanked, and query OSV or the relevant advisory database.
-Then inspect the entire rendered lockfile diff; a clean direct-package query does not
-approve changed transitive packages.
+For every changed direct dependency or executable tool, verify the canonical repository
+and maintainer, inspect the release notes and relevant source changes in the selected
+range, confirm the release is not yanked, and query OSV or the relevant advisory
+database. Use registry integrity or provenance metadata to bind the reviewed release to
+the fetched artifact.
+Inspect the complete rendered lockfile diff and investigate every added,
+source-switched, or unexpected transitive package; a clean direct-package query does not
+approve the graph.
 
-Only add or upgrade dependencies you can vet upstream (active maintenance, reputable
-source, clear changelog).
-Avoid introducing new dependencies when a small amount of first-party code will do.
+A human-approved cooling-off exception (including a recorded first-party maintainer
+exemption) is package-specific, not ecosystem-wide.
+For uv, put an absolute or `false` `exclude-newer-package` entry in `uv.toml`, resolve
+only that package with
+`UV_CONFIG_FILE="$PWD/uv.toml" uv lock --upgrade-package package-name`, and commit
+`uv.toml` with `uv.lock` so `--locked` CI reproduces the exact resolution.
+Remove a time-bounded third-party exception and relock after the release clears the
+normal window.
+
+Only add or upgrade dependencies whose canonical source, maintenance, selected changes,
+and advisories you can inspect.
+Avoid a dependency when the replacement is small, well understood, and easy to test; do
+not reimplement cryptography, security-sensitive parsers, or complex protocols to reduce
+dependency count.
 
 ## Step 2: Update the Template Files
 
@@ -194,11 +219,26 @@ In the template repo, update these files as needed:
   `version:` field under `astral-sh/setup-uv`), and the matching `UV_VERSION` in this
   repo’s own `.github/workflows/ci.yml`. Update the official platform checksum beside
   every pin
-- **GitHub Action full commit SHAs** and version comments in the same workflow files and
-  in this repo’s own `.github/workflows/ci.yml`; keep `persist-credentials: false` where
-  no later step pushes
-- **Python version matrix** in `template/.github/workflows/ci.yml` and the corresponding
-  classifiers in `template/pyproject.toml.jinja`
+- **GitHub Action full commit SHAs**, version comments, `timeout-minutes`, concurrency,
+  and cache settings (`save-cache` gated on default-branch push in CI;
+  `cache-mode: none` and `enable-cache: false` in `publish.yml`;
+  `require-checksums: true` on every `setup-uv`; `persist-credentials: false` on every
+  `checkout`)
+- **Python version matrix** in `template/.github/workflows/ci.yml`, the corresponding
+  classifiers in `template/pyproject.toml.jinja`, and the floor/ceiling legs in this
+  repo’s `.github/workflows/ci.yml`
+- **Published artifact contents**: keep the explicit Hatch sdist allowlist in
+  `template/pyproject.toml.jinja` and validate with `.github/scripts/check_sdist.py`
+  that repository-management files stay out of built distributions
+- **Tightened lint or type defaults**: removing an entry from `[tool.ruff.lint] ignore`
+  or `[tool.basedpyright]` is a breaking change for updating downstream projects.
+  Cover it in the customized `update-path` fixture and name each tightened rule under
+  `## Upgrading` in the release notes
+- **Historical `update-path` matrix** in `.github/workflows/ci.yml`: keep
+  `previous-release` plus representative milestones covering major schema transitions
+  (currently `v0.4.0` and `v0.2.20`); add a milestone when a release introduces a new
+  schema/layout jump and prune an older tag only when a newer milestone exercises the
+  same transition
 - **The agent skill** (`skills/simple-modern-uv/`): keep the pinned `uvx copier@X.Y.Z`
   invocations current (subject to the same cool-off), and update the FAQ/checklists if
   this cycle changed behavior they describe
@@ -207,10 +247,12 @@ In the template repo, update these files as needed:
 - **Safe-default Makefile paths**: keep the 14-day default on install, upgrade, format,
   and build commands, while preserving an explicit per-invocation override
 - **The project-level uv policy**: keep `exclude-newer = "14 days"` in `uv.toml` and
-  select that file explicitly in the Makefile and CI, so direct standard workflows keep
-  the cool-off without merging ambient user settings into `uv.lock`
-- Review the [uv changes research](docs/project/research/research-uv-changes.md) for new
-  uv features the template should adopt or explicitly decline
+  select that file explicitly with absolute `UV_CONFIG_FILE` in the Makefile and CI, so
+  direct standard workflows keep the cool-off without merging ambient user settings into
+  `uv.lock`
+- Review the [uv changes research](docs/project/research/research-uv-changes.md) and
+  [type-checker research](docs/project/research/research-python-type-checkers.md) for
+  new tooling changes the template should adopt or explicitly decline
 - Record the complete frozen decision in a release-specific supply-chain manifest under
   `docs/project/research/`
 
@@ -228,21 +270,27 @@ projects keep updating cleanly:
    update workflow inspects project state and passes explicit `--data` (see
    [customize.md](skills/simple-modern-uv/references/customize.md)).
 4. **CI guards the update path**: the `update-path` job renders the previous release and
-   updates to the candidate, asserting convergence with a fresh render and that `--data`
-   overrides are honored.
-5. **Call it out in release notes**, naming the new keys and their defaults.
+   representative historical milestones, updates each directly to the candidate, asserts
+   convergence with a fresh render, and verifies that customized project files,
+   tightened lint-rule breaks, and `--data` overrides behave as documented.
+5. **Call it out in release notes**, naming new question keys, their defaults, and any
+   tightened lint or type rules.
 
-The update-path job guarantees the single jump from the most recent release to the
-candidate. For a project more than one release behind, update one release tag at a time
-and validate each hop; a direct multi-release jump is best-effort rather than covered by
-this gate.
+Copier’s standard update model reconstructs the old render, computes the project’s local
+changes, and reapplies them to the selected target.
+Update directly from the recorded release to the reviewed target by default, including
+for multi-release jumps.
+Use an intermediate tag only when a migration declares a staging requirement or a direct
+trial needs a diagnostic checkpoint; do not make every project reconcile obsolete
+intermediate states.
+See [Copier’s update model](https://copier.readthedocs.io/en/stable/updating/).
 
-Then auto-format all docs so formatting stays consistent (CI’s `format-check` job
-enforces this):
+Then auto-format all docs and run the repository’s verify-only gate (CI’s `format-check`
+and `ci-scripts-test` jobs enforce the same commands):
 
 ```shell
-make format        # auto-format all Markdown docs, including *.md.jinja templates
-make format-check  # check-only, to confirm nothing is left unformatted
+make format        # auto-format all Markdown docs, including *.md*.jinja templates
+make check         # verify-only gate: format-check + CI gate unit tests & YAML checks
 ```
 
 This runs the pinned `uvx flowmark-rs@0.4.0 --auto` from the top-level `Makefile`, which
@@ -337,8 +385,7 @@ Use the same 14-day supply-chain cool-off the GitHub workflows set.
 
 ```shell
 make install
-make lint-check
-make test
+make check
 make build
 uvx --exclude-newer "14 days" uv@0.13.10 audit --locked --config-file uv.toml \
   --preview-features audit-command

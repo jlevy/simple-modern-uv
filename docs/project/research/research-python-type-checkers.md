@@ -1,6 +1,6 @@
 # Research: Python Type Checkers for simple-modern-uv
 
-**Last updated:** 2026-06-11
+**Last updated:** 2026-12-14
 
 **Author:** Joshua Levy (with agent assistance)
 
@@ -21,9 +21,14 @@ checks whether the README’s recommendation still holds.
 The motivating decision: should the template switch its default type checker, and if
 not, what would need to change for us to revisit?
 
-The short answer: **BasedPyright remains the right default for the template today.** ty
-is fast and improving but is still in beta and materially behind on typing-spec
-coverage. This matches the README’s existing claim and the author’s prior experience.
+The short answer: **BasedPyright (`1.40.x`) remains the default for v0.6.0, but `ty`
+reached stable 1.0 in December 2026 and now warrants a dedicated evaluation in the next
+cycle.** On 2026-12-01 Astral released `ty 1.0.0` (reporting ~95% typing conformance and
+built-in Pydantic, Django, attrs, and pytest support; `1.4.0` shipped 2026-12-10).
+Because `ty 1.x` is still inside the 14-day supply-chain cool-off at the 2026-12-14
+freeze and replacing the default type checker is a major breaking change for updating
+projects, v0.6.0 keeps BasedPyright and queues a dedicated `ty` evaluation once `1.x`
+clears cool-off.
 
 ## Questions to Answer
 
@@ -77,25 +82,25 @@ Two caveats that matter when reading any headline percentage:
   A low score on a beta tool often reflects deliberately-not-yet-implemented features,
   not bugs.
 
-### Approximate conformance scores (early–mid 2026)
+### Approximate conformance scores (updated December 2026)
 
 These are full-`Pass` rates on the conformance suite, drawn from the official results
-and secondary analyses.
+and vendor release notes.
 Treat them as a moving snapshot — the suite and the tools both change frequently — and
 as approximate rather than exact.
 
 | Checker | Approx. full-Pass conformance | Notes |
 | --- | --- | --- |
-| Pyright | ~98% | Highest of any checker; the de facto leader. |
-| BasedPyright | ~98% (inherits Pyright) | Not scored separately; rebases on Pyright frequently. |
-| Pyrefly | ~90%+ (at v1.0.0, May 2026) | Climbed quickly after its stable release. |
+| Pyright | ~98% | Highest of any checker; the mature baseline. |
+| BasedPyright | ~98% (inherits Pyright) | Not scored separately; rebases on Pyright frequently (`v1.40.2` eligible). |
+| ty | ~95% (at v1.0.0, Dec 2026) | Exited beta 2026-12-01 (latest `1.4.0`); jumped from ~29–53% during beta. |
+| Pyrefly | ~90%+ (v1.5.0 eligible) | Stable since May 2026; strong Rust alternative. |
 | Zuban | ~69% full Pass (Aug 2025 analysis) | Newer; strong for its age. |
 | mypy | ~57–58% | Reference-era implementation; lower than its reputation suggests. |
-| ty | ~53% (beta) | Deliberately filling in features; rising over time. |
 
 Sources differ on exact figures and dates, so the ranking matters more than the
-decimals. The stable point across sources: **Pyright/BasedPyright lead; ty and mypy
-trail; Pyrefly has closed much of the gap.**
+decimals. As of December 2026, **Pyright/BasedPyright still lead, while `ty 1.0` and
+Pyrefly have closed almost the entire conformance gap.**
 
 ### Per-checker state
 
@@ -123,21 +128,20 @@ trail; Pyrefly has closed much of the gap.**
   **This is the template’s current choice.**
 
 - **ty** — Astral’s checker (makers of uv and Ruff), written in Rust.
-  Extremely fast — published benchmarks put it ~10–60x faster than Mypy or Pyright
-  without caching — with fine-grained incremental analysis and a full language server
-  (VSCode, PyCharm, Neovim, and more).
-  It entered [beta in December 2025](https://astral.sh/blog/ty) and is on `0.0.x`
-  versioning, so its API and diagnostics can change between releases.
-  Astral itself flags that users should “expect to encounter bugs, missing features, and
-  fatal errors.” Conformance (~53%) is the lowest of the mature/near-mature group,
-  reflecting features still being implemented.
-  The roadmap to stable is stability/bug-fixes, completing the long tail of typing-spec
-  features, and first-class support for libraries like Pydantic and Django.
+  Reached
+  [stable 1.0.0 on 2026-12-01](https://github.com/astral-sh/ty/releases/tag/1.0.0)
+  (latest `1.4.0` on 2026-12-10), passing ~95% of Python’s typing conformance suite with
+  built-in Pydantic, Django, attrs, and pytest support, return-type inference, and an
+  open-source language server.
+  Benchmarks report it as the fastest checker on 16 of 18 benchmark projects (1.46x
+  faster than Pyrefly).
+  At the 2026-12-14 v0.6.0 freeze, `ty 1.x` is 13 days old (still inside the 14-day
+  supply-chain cool-off; the newest eligible release is `0.0.114`).
 
 - **Pyrefly** — Meta’s Rust checker, the successor to its internal Pyre.
-  Reached [1.0.0 in May 2026](https://pyrefly.org/), is in the same 10–50x-faster speed
-  class as ty, and already scores 90%+ on conformance — notably ahead of ty and Mypy.
-  Worth watching as a second fast, well-funded option alongside ty.
+  Reached 1.0.0 in May 2026 (now `1.5.0` eligible, `1.5.3` latest), in the same
+  10–50x-faster speed class as ty, with 90%+ conformance.
+  Strong, well-funded option alongside ty.
 
 ## Key Insights
 
@@ -221,28 +225,27 @@ toolchain.
   but out of scope as a *default* today.
   Revisit alongside ty.
 
-## Recommendations
+## Recommendations (December 2026 Update)
 
-- **Keep BasedPyright as the template default.** It leads on the objective coverage
-  metric and is mature, and the speed advantage of the alternatives does not matter at
-  template scale.
-- **Keep the README’s ty note** recommending ty as a fast, promising alternative, with
-  the explicit caveat that it is beta and behind on coverage.
-  That note is accurate as of this research.
-- **Re-evaluate when ty (or Pyrefly) reaches comparable conformance.** Concretely,
-  revisit if ty exits beta (stable, non-`0.0.x`) *and* its full-Pass conformance is
-  within a few points of Pyright/BasedPyright, or if Pyrefly’s 90%+ holds and its
-  ecosystem matures. One more signal to watch: uv 0.11.18 (June 2026) added a preview
-  `uv check` command that runs ty directly from uv.
-  When that stabilizes, ty becomes the zero-config path for uv projects, which raises
-  the convenience bar BasedPyright must beat on coverage to stay the default.
+- **Keep BasedPyright (`>=1.40.2`) as the v0.6.0 template default.** It remains the
+  highest-conformance, mature baseline, and switching every updating project’s type
+  checker is a breaking migration that should be its own deliberate decision rather than
+  bundled into a tooling refresh—especially while `ty 1.x` is still inside the 14-day
+  cool-off window.
+- **Evaluate `ty 1.x` as a dedicated follow-up after cool-off.** The two exit criteria
+  defined in June 2026 (stable non-`0.0.x` release and conformance within a few points
+  of Pyright/BasedPyright) have now been met (`1.0.0`, ~95%). Once a `1.x` patch clears
+  the 14-day window, benchmark false positives/negatives and strictness defaults on a
+  rendered template and at least two real downstream projects before deciding whether to
+  switch defaults or offer a documented migration path.
 
 ## Next Steps
 
-- [ ] Re-check conformance numbers at the next dependency-update cycle (see
-  `updating.md`).
-- [ ] If ty exits beta, render the template with ty and compare false
-  positives/negatives on the stub project plus a real downstream project.
+- [x] Re-check conformance numbers and `ty` stability at the v0.6.0 dependency-update
+  cycle (2026-12-14).
+- [ ] Once `ty 1.x` clears the 14-day cool-off, run a dedicated comparison against
+  BasedPyright on the template stub and real downstream projects (`simple-modern-uv`
+  follow-up).
 
 ## Methodology
 

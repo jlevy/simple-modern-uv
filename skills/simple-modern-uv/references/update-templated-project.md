@@ -18,6 +18,14 @@ See [customize.md](customize.md) for the reconciliation rules.
 
 ## Apply the Update
 
+Update **directly** from the recorded template revision to the target revision,
+including across multiple releases.
+Copier’s three-way merge reconstructs the prior render, computes local project changes,
+and reapplies them to the target.
+Use an intermediate tag only when a release explicitly declares a staging step or when
+diagnosing a difficult conflict; do not make every project reconcile obsolete
+intermediate states.
+
 ```bash
 uvx --exclude-newer "14 days" copier@9.19.1 update --defaults --skip-answered
 ```
@@ -29,16 +37,37 @@ Inspect the complete diff.
 Resolve every `*.rej` file and conflict marker while preserving the project’s intent.
 Check the template release notes, but treat the actual rendered diff as the change under
 review.
-Once the update supplies `uv.toml` and explicit `UV_CONFIG_FILE` settings, remove
-any legacy `UV_NO_CONFIG` environment variables or command wrappers.
-Those workarounds disable the project policy that now owns the required uv version and
-cooling-off window.
+
+## Reconcile Tooling and Policy Changes
+
+- **Preserve stricter established settings:** If the project already enforces stricter
+  Ruff, BasedPyright, sdist, or CI rules than the template, keep the project’s stricter
+  configuration instead of relaxing it back to the template defaults.
+- **When the template tightens defaults:** Dropping a Ruff ignore (such as `E402`) or
+  re-enabling a BasedPyright check (such as `reportIgnoreCommentWithoutRule` and
+  `reportUnnecessaryTypeIgnoreComment`) applies cleanly to updating projects and can
+  surface existing violations on `make check`. Fix genuine issues first; if a legacy
+  module needs a temporary deferral, narrow the suppression to the affected file or rule
+  and add a comment with a tracker ID so it ratchets out later, rather than loosening
+  the project-wide floor silently.
+  See [faq.md](faq.md).
+- **Remove legacy `UV_NO_CONFIG` workarounds:** Once the update supplies `uv.toml` and
+  explicit `UV_CONFIG_FILE` settings, remove any legacy `UV_NO_CONFIG` environment
+  variables or wrappers.
+  Those workarounds disable the checked-in `uv.toml` policy that now owns
+  `required-version`, `exclude-newer`, and package-scoped `exclude-newer-package`
+  exceptions.
+- **Trusted Publisher environment:** If `publish.yml` upgraded to the three-job
+  `validate → build → publish` pipeline with `environment: pypi`, create the `pypi`
+  environment in GitHub repository settings and bind the project’s PyPI Trusted
+  Publisher to `pypi` (see `docs/publishing.md`).
 
 ## Verify and Report
 
-Run `make install`, `make lint`, and `make test`; for publishable projects, also run
-`make build`. Validate any changed workflow YAML and confirm `.copier-answers.yml`
-records the intended template revision and answers.
+Run `make install` and `make check`; for publishable projects, also run `make build` and
+confirm the narrowed sdist contains only the intended package files.
+Validate any changed workflow YAML and confirm `.copier-answers.yml` records the
+intended template revision and answers.
 
 Report upstream changes adopted unchanged, local adaptations retained, relevant features
 deferred, and superseded files removed.

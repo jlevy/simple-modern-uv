@@ -69,8 +69,14 @@ visibly deviates from a fresh render, make the answer explicit.
 - **OS matrix in CI**: edit `os:` in `.github/workflows/ci.yml`
   (`["ubuntu-latest", "macos-latest", "windows-latest"]`).
 - **Spell-check exceptions**: `[tool.codespell] ignore-words-list`.
+- **Package-scoped cool-off exceptions**: add `exclude-newer-package` in `uv.toml`
+  rather than weakening the global 14-day `exclude-newer` default, and commit `uv.toml`
+  alongside `uv.lock`.
+- **Published sdist contents**: adjust `[tool.hatch.build.targets.sdist] include` in
+  `pyproject.toml` if your package ships extra data directories; keep repository
+  management files (`.github/`, `AGENTS.md`, `Makefile`, `devtools/`, `uv.lock`) out.
 
-After any customization, re-run `make lint` and `make test`.
+After any customization, re-run `make check`.
 
 <!-- This document follows common-doc-guidelines.md.
 See github.com/jlevy/practical-prose and review guidelines before editing.
