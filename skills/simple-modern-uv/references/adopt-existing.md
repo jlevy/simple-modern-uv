@@ -42,7 +42,7 @@ benefit.
 
 ```bash
 cd ..
-uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
   --data package_name=<name> ... \
   gh:jlevy/simple-modern-uv <project>-template-render
 ```

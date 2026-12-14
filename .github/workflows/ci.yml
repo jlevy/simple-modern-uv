@@ -17,9 +17,9 @@ permissions:
 env:
   # Pinned tool versions used to exercise the template. Keep the uv version in
   # sync with template/.github/workflows/ci.yml when updating.
-  UV_VERSION: "0.12.0"
-  UV_CHECKSUM: "eaf842262aa1c418d8ecc5605f02ee1ebfd369124fa48548e85f9481a47831a9"
-  COPIER_SPEC: "copier@9.17.0"
+  UV_VERSION: "0.13.10"
+  UV_CHECKSUM: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+  COPIER_SPEC: "copier@9.19.1"
   # Default answers for test renders.
   RENDER_ARGS: >-
     --data package_name=smoke-test
@@ -35,10 +35,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
+          require-checksums: true
           enable-cache: false
       - name: Check doc formatting
         run: make format-check
@@ -63,10 +64,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
+          require-checksums: true
           enable-cache: true
           # setup-uv v9 defaults to retaining wheels to reduce PyPI load. Keep
           # that tradeoff explicit so a future action default cannot change it.
@@ -93,8 +95,8 @@ jobs:
                 .github/workflows/ci.yml
               grep -q 'uv sync --locked --all-extras --all-groups' \
                 .github/workflows/publish.yml
-              grep -q 'UV_CONFIG_FILE: uv.toml' .github/workflows/ci.yml
-              grep -q 'UV_CONFIG_FILE: uv.toml' .github/workflows/publish.yml
+              grep -q 'UV_CONFIG_FILE: \${{ github.workspace }}/uv.toml' .github/workflows/ci.yml
+              grep -q 'UV_CONFIG_FILE: \${{ github.workspace }}/uv.toml' .github/workflows/publish.yml
               grep -q 'enable-cache: false' .github/workflows/publish.yml
               ;;
             no-publish-proprietary)
@@ -115,13 +117,13 @@ jobs:
           test -f uv.toml
           grep -q '## Working with a Coding Agent' README.md
           grep -q 'simple-modern-uv/tree/main/skills/simple-modern-uv' AGENTS.md
-          grep -q 'required-version = ">=0.12.0,<0.13"' uv.toml
+          grep -q 'required-version = ">=0.13.0,<0.14"' uv.toml
           grep -q 'exclude-newer = "14 days"' uv.toml
           ! grep -q '^\[tool\.uv\]' pyproject.toml
           grep -q 'UV_CONFIG_FILE := .*uv.toml' Makefile
           grep -q '@AGENTS.md' CLAUDE.md
           test -f .copier-answers.yml
-          uvx flowmark-rs@0.3.2 --auto --check .
+          uvx flowmark-rs@0.4.0 --auto --check .
 
       - name: Init git and install (the documented setup sequence)
         # Mirrors the next-steps the template prints: commit first, then sync, so
@@ -164,10 +166,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
+          require-checksums: true
           enable-cache: false
 
       - name: Render from previous release tag
@@ -217,7 +220,7 @@ jobs:
       - name: Validate skill structure and frontmatter
         env:
           NPM_CONFIG_IGNORE_SCRIPTS: "true"
-          NPM_CONFIG_BEFORE: "2026-06-29T03:27:33Z"
+          NPM_CONFIG_BEFORE: "2026-11-30T17:45:53Z"
         run: npx --yes skills-ref@0.1.5 validate skills/simple-modern-uv
       - name: Check agent installation selects this repository's public skill
         run: grep -q -- '--skill simple-modern-uv --yes' README.md

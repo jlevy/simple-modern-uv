@@ -17,9 +17,9 @@ permissions:
 env:
   # Use only the checked-in resolution policy so ambient runner configuration cannot
   # make uv.lock appear stale or alter dependency selection.
-  UV_CONFIG_FILE: uv.toml
+  UV_CONFIG_FILE: ${{ github.workspace }}/uv.toml
   # Supply-chain cool-off: only consider releases older than this, so CI never
-  # resolves packages too new to have been vetted. The uv 0.12 line required by
+  # resolves packages too new to have been vetted. The uv 0.13 line required by
   # uv.toml and pinned below accepts a relative duration directly. See the Supply
   # Chain Hardening section in docs/development.md.
   UV_EXCLUDE_NEWER: "14 days"
@@ -31,7 +31,7 @@ jobs:
         # Update this as needed:
         # Common platforms: ["ubuntu-latest", "macos-latest", "windows-latest"]
         os: ["ubuntu-latest"]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
     # Linux only by default. Use ${{ matrix.os }} for other OSes.
     runs-on: ${{ matrix.os }}
@@ -52,15 +52,16 @@ jobs:
       - name: Install uv (official Astral action)
         # Pinned to a full commit SHA. Bump the action, uv version, and Linux
         # checksum together when updating.
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # Update this as needed:
-          version: "0.12.0"
+          version: "0.13.10"
           # uv-x86_64-unknown-linux-gnu; update for another matrix OS/arch.
-          checksum: "eaf842262aa1c418d8ecc5605f02ee1ebfd369124fa48548e85f9481a47831a9"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: true
           enable-cache: true
           # Retain downloaded wheels in the shared cache to reduce PyPI load.
-          # This is setup-uv v9's default, made explicit for future upgrades.
+          # This is setup-uv's default since v9, made explicit for future upgrades.
           prune-cache: false
           python-version: ${{ matrix.python-version }}
 

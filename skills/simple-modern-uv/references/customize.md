@@ -14,7 +14,7 @@ Preferred: set the `package_license` answer (`MIT`, `Apache-2.0`, `BSD-3-Clause`
 re-answer it later with:
 
 ```bash
-uvx --exclude-newer "14 days" copier@9.17.0 update --data package_license=Apache-2.0
+uvx --exclude-newer "14 days" copier@9.19.1 update --data package_license=Apache-2.0
 ```
 
 This updates the `LICENSE` file and the `license` field in `pyproject.toml` together,

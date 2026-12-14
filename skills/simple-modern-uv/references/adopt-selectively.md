@@ -42,7 +42,7 @@ file must be copied verbatim.
    Do not render over the target repository.
 
    ```bash
-   uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+   uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
      --data package_name=<existing-package-name> \
      --data package_github_org=<existing-org> \
      gh:jlevy/simple-modern-uv ../<project>-smu-reference

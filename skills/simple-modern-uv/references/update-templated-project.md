@@ -19,7 +19,7 @@ See [customize.md](customize.md) for the reconciliation rules.
 ## Apply the Update
 
 ```bash
-uvx --exclude-newer "14 days" copier@9.17.0 update --defaults --skip-answered
+uvx --exclude-newer "14 days" copier@9.19.1 update --defaults --skip-answered
 ```
 
 Add reviewed `--data key=value` arguments for missing answers or intentional changes.

@@ -6,14 +6,14 @@ Appropriately enough, the comic is out of date.)
 # simple-modern-uv
 
 [![Follow @ojoshe on X](https://img.shields.io/badge/follow_%40ojoshe-black?logo=x&logoColor=white)](https://x.com/ojoshe)
-[![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue?logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Copier](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/copier-org/copier/master/img/badge/badge-grayscale-border.json)](https://github.com/copier-org/copier)
 
 ## What Is This?
 
 **simple-modern-uv** is a minimal, modern **Python project template** for new projects
-(Python 3.11–3.14) based on [**uv**](https://docs.astral.sh/uv/). This template aims to
+(Python 3.11–3.15) based on [**uv**](https://docs.astral.sh/uv/). This template aims to
 be a good base for serious work but also simple so it’s an easy option for any small
 project, like an open source library or tool.
 It can also upgrade an existing project to a modern setup: uv, ruff, BasedPyright, and
@@ -29,8 +29,8 @@ the installer supports Claude Code, Codex, Cursor, Gemini CLI, and other compati
 agents:
 
 ```shell
-NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_BEFORE=2026-07-31T18:59:05Z \
-  npx --yes skills@1.5.18 add jlevy/simple-modern-uv \
+NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z \
+  npx --yes skills@1.9.1 add jlevy/simple-modern-uv \
     --skill simple-modern-uv --yes
 ```
 
@@ -315,7 +315,7 @@ License and publishing are template questions, not hand edits: `package_license`
 decide later) and `publish_to_pypi` (answer no for a private package; the publish
 workflow and docs are then omitted).
 Answer them at render time or change them later with
-`uvx --exclude-newer "14 days" copier@9.17.0 update --data package_license=…`; see the
+`uvx --exclude-newer "14 days" copier@9.19.1 update --data package_license=…`; see the
 skill’s [customize guide](skills/simple-modern-uv/references/customize.md) for details.
 Prefer re-answering over hand-deleting generated files like `publish.yml`, so future
 `copier update` runs stay consistent.
@@ -350,7 +350,7 @@ cd ~/projects/github   # Wherever you do your project work.
 # Clone this template under the supply-chain cool-off. This does everything!
 # It will fetch from this GitHub repo and create a new directory
 # with whatever name you put below:
-uvx --exclude-newer "14 days" copier@9.17.0 copy \
+uvx --exclude-newer "14 days" copier@9.19.1 copy \
   gh:jlevy/simple-modern-uv YOURNEWREPO
 # Then follow the instructions.
 ```

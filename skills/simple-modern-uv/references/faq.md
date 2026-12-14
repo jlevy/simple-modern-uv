@@ -31,8 +31,8 @@ No git tag yet: dynamic versioning derives the version from the latest `v*` tag.
 The template requires Python 3.11+. `UV_CONFIG_FILE=uv.toml uv python install` downloads
 a managed interpreter; pin one for the project with
 `UV_CONFIG_FILE=uv.toml uv python pin 3.12` (writes `.python-version`). If uv itself
-errors with “required-version”, upgrade uv: the template supports the reviewed uv 0.12
-line (`>=0.12.0,<0.13`), matching its pinned CI toolchain.
+errors with “required-version”, upgrade uv: the template supports the reviewed uv 0.13
+line (`>=0.13.0,<0.14`), matching its pinned CI toolchain.
 Versions older than uv 0.9.17 may instead fail while parsing the relative duration
 `"14 days"`, before they can report the project’s required version.
 Treat that parse error the same way and upgrade uv first.
@@ -75,7 +75,7 @@ commit or stash first.
 The project predates the `publish_to_pypi` and `package_license` questions and the
 update filled them with defaults.
 Re-run the update passing the project’s reality, e.g.
-`uvx --exclude-newer "14 days" copier@9.17.0 update --data publish_to_pypi=false`, and
+`uvx --exclude-newer "14 days" copier@9.19.1 update --data publish_to_pypi=false`, and
 see “Reconciling New Questions on Update” in [customize.md](customize.md).
 
 ## Publish Workflow Fails with OIDC or Permission Errors
@@ -97,7 +97,7 @@ override.
 
 ## Tests Pass Locally but CI Fails on a Python Version
 
-The CI matrix runs 3.11–3.14. Most failures are version-specific syntax/stdlib use; run
+The CI matrix runs 3.11–3.15. Most failures are version-specific syntax/stdlib use; run
 the failing version locally with `UV_CONFIG_FILE=uv.toml uv run --python 3.11 pytest`.
 
 <!-- This document follows common-doc-guidelines.md.

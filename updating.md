@@ -244,7 +244,7 @@ make format        # auto-format all Markdown docs, including *.md.jinja templat
 make format-check  # check-only, to confirm nothing is left unformatted
 ```
 
-This runs the pinned `uvx flowmark-rs@0.3.2 --auto` from the top-level `Makefile`, which
+This runs the pinned `uvx flowmark-rs@0.4.0 --auto` from the top-level `Makefile`, which
 also applies the 14-day resolver gate by default.
 
 ## Step 3: Merge the Template Candidate
@@ -316,7 +316,7 @@ git switch -c "$DOWNSTREAM_BRANCH"
 
 # Export the exact template candidate. This uses the _src_path already recorded in
 # .copier-answers.yml, currently gh:jlevy/simple-modern-uv.
-uvx --exclude-newer "14 days" copier@9.17.0 update --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 update --defaults \
   --vcs-ref "$TEMPLATE_COMMIT"
 git diff --stat
 ```
@@ -325,7 +325,7 @@ If the downstream repo ever needs a fresh render instead of an update, instantia
 the standard defaults:
 
 ```shell
-uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
   --vcs-ref "$TEMPLATE_COMMIT" gh:jlevy/simple-modern-uv .
 ```
 
@@ -339,7 +339,7 @@ make install
 make lint-check
 make test
 make build
-uvx --exclude-newer "14 days" uv@0.12.0 audit --locked \
+uvx --exclude-newer "14 days" uv@0.13.10 audit --locked \
   --preview-features audit-command
 ```
 
@@ -383,8 +383,9 @@ The release gate is the successful `main` run for `DOWNSTREAM_COMMIT`, not only 
 pre-merge checks.
 
 Then check that **CI passes on GitHub**: this runs the full lint and test suite across
-all Python versions in the matrix (e.g. 3.11, 3.12, 3.13, 3.14) on the stub test file
-and template code. This is the real end-to-end validation that the template works.
+all Python versions in the matrix (e.g. 3.11, 3.12, 3.13, 3.14, 3.15) on the stub test
+file and template code.
+This is the real end-to-end validation that the template works.
 
 If CI fails, fix issues in the template repo and repeat from Step 2.
 
@@ -441,7 +442,7 @@ gh release view "$NEW_TAG" --repo jlevy/simple-modern-uv \
 git fetch origin tag "$NEW_TAG"
 test "$(git rev-list -n 1 "$NEW_TAG")" = "$TEMPLATE_COMMIT"
 RELEASE_CHECK_DIR=$(mktemp -d)
-uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
   --vcs-ref "$NEW_TAG" gh:jlevy/simple-modern-uv "$RELEASE_CHECK_DIR"
 grep -q "^_commit: ${NEW_TAG}$" \
   "$RELEASE_CHECK_DIR/.copier-answers.yml"
@@ -460,7 +461,7 @@ git switch main
 git pull --ff-only origin main
 RECORD_BRANCH="record-${NEW_TAG}-template"
 git switch -c "$RECORD_BRANCH"
-uvx --exclude-newer "14 days" copier@9.17.0 update --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 update --defaults \
   --vcs-ref "$NEW_TAG"
 git diff -- .copier-answers.yml
 

@@ -14,7 +14,7 @@ inferred identity in one message.
 Replace the example values and omit keys that should keep their defaults:
 
 ```bash
-uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
   --data package_name=acme-widgets \
   --data "package_description=One-line description" \
   --data "package_author_name=Jane Doe" \
