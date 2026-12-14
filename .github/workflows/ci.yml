@@ -9,7 +9,6 @@ on:
   push:
     branches: ["main"]
   pull_request:
-    branches: ["main"]
 
 permissions:
   contents: read
@@ -95,8 +94,8 @@ jobs:
                 .github/workflows/ci.yml
               grep -q 'uv sync --locked --all-extras --all-groups' \
                 .github/workflows/publish.yml
-              grep -q 'UV_CONFIG_FILE: \${{ github.workspace }}/uv.toml' .github/workflows/ci.yml
-              grep -q 'UV_CONFIG_FILE: \${{ github.workspace }}/uv.toml' .github/workflows/publish.yml
+              grep -Fq 'UV_CONFIG_FILE: $''{{ github.workspace }}/uv.toml' .github/workflows/ci.yml
+              grep -Fq 'UV_CONFIG_FILE: $''{{ github.workspace }}/uv.toml' .github/workflows/publish.yml
               grep -q 'enable-cache: false' .github/workflows/publish.yml
               ;;
             no-publish-proprietary)
