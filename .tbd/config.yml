@@ -1,5 +1,13 @@
-tbd_format: f04
-tbd_version: 0.1.29
+tbd_format: f08
+tbd_version: 0.14.0
+tbd_fallback_version: 0.11.0
+# tbd_upgrades: tbd versions that have run `tbd setup` in this repo (oldest first);
+# tbd_version above is the most recent. Informational; updated automatically by setup.
+# tbd_fallback_version is the one exact registry fallback for format-incompatible launchers.
+tbd_upgrades:
+  - version: 0.1.29
+  - version: 0.14.0
+    at: 2026-12-14T17:52:38.303Z
 display:
   id_prefix: smu
 sync:
@@ -10,22 +18,18 @@ settings:
   auto_sync: false
   doc_auto_sync_hours: 24
   use_gh_cli: true
-# Documentation cache configuration.
-# files: Maps destination paths (relative to .tbd/docs/) to source locations.
-#   Sources can be:
-#   - internal: prefix for bundled docs (e.g., "internal:shortcuts/standard/code-review-and-commit.md")
-#   - Full URL for external docs (e.g., "https://raw.githubusercontent.com/org/repo/main/file.md")
-# lookup_path: Search paths for doc lookup (like shell $PATH). Earlier paths take precedence.
-#
-# To sync docs: tbd sync --docs
-# To check status: tbd sync --status
-#
-# Auto-sync: Docs are automatically synced when stale (default: every 24 hours).
-# Configure with settings.doc_auto_sync_hours (0 = disabled).
+# Documentation cache: the docs tbd serves (guidelines, shortcuts, templates), synced
+# into the gitignored .tbd/docs/ cache. Managed with `tbd docs` (run `tbd docs --help`).
+# files: additions and overrides for bundled docs, as destination -> source docref.
+# Destinations are relative to .tbd/docs/. Common source forms:
+#   - internal:<path>                          bundled with tbd (e.g. internal:guidelines/typescript-rules.md)
+#   - github:owner/repo@ref//path/to/file.md   a file in a git repo (gitlab: too; @ref optional)
+#   - https://host/path/file.md                a plain URL, kept verbatim
+#   Full docref grammar: `tbd docs show docref-format`.
+# lookup_path: doc lookup search order, like shell $PATH (earlier paths win).
+# `tbd docs sync` and auto-sync (settings.doc_auto_sync_hours, default 24; 0 disables)
+# refresh the local cache without rewriting this config.
 docs_cache:
-  lookup_path:
-    - .tbd/docs/shortcuts/system
-    - .tbd/docs/shortcuts/standard
   files:
     shortcuts/system/shortcut-explanation.md: internal:shortcuts/system/shortcut-explanation.md
     shortcuts/system/skill-baseline.md: internal:shortcuts/system/skill-baseline.md
@@ -92,3 +96,6 @@ docs_cache:
     templates/plan-spec.md: internal:templates/plan-spec.md
     templates/qa-playbook.md: internal:templates/qa-playbook.md
     templates/research-brief.md: internal:templates/research-brief.md
+  lookup_path:
+    - .tbd/docs/shortcuts/system
+    - .tbd/docs/shortcuts/standard

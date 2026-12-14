@@ -1,0 +1,30 @@
+{
+  "tbd": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "bash ./scripts/tbd-session.sh",
+        "timeout": 30
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ./scripts/tbd-post-tool.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "bash ./scripts/tbd-stop.sh",
+        "timeout": 15
+      }
+    ]
+  }
+}
