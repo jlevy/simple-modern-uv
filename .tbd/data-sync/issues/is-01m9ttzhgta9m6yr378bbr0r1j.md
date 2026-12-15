@@ -3,9 +3,9 @@ type: is
 id: is-01m9ttzhgta9m6yr378bbr0r1j
 title: "v0.6.0 modernization: senior engineering review, toolchain refresh, and modern tbd guidelines"
 kind: epic
-status: in_progress
+status: closed
 priority: 1
-version: 16
+version: 17
 delegate: antigravity-f9839c90@macbookpro
 labels: []
 dependencies: []
@@ -26,7 +26,12 @@ child_order_hints:
   - is-01m9wpjpwam5bbg26p1y6y1h5w
 hold: null
 hold_until: null
+review: null
 created_at: 2026-12-14T17:53:03.508Z
-updated_at: 2026-12-15T11:14:37.577Z
+updated_at: 2026-12-15T12:22:41.353Z
 started_at: 2026-12-14T17:53:19.228Z
+closed_at: 2026-12-15T12:22:41.353Z
+close_reason: "Merged Stack #40 (#35-#39) into main (f5532a5, CI 49536651851), validated downstream simple-modern-uv-template PR #7 (52d7fcc, CI 49537881342), published GitHub Release v0.6.0, and recorded v0.6.0 downstream in PR #8 (d5acd92, CI 49538369365)."
+resolution: null
+duplicate_of: null
 ---
