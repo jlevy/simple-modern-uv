@@ -42,6 +42,9 @@ make lint-check
 # Run tests:
 make test
 
+# Full verify-only handoff gate, matching CI (lint-check + test):
+make check
+
 # Delete all the build artifacts:
 make clean
 
@@ -92,8 +95,10 @@ Before adding or upgrading any dependency, follow
 cross-ecosystem guide on installing dependencies safely.
 Its key defaults:
 
-- **Cool-off period:** Don’t install or upgrade to a release less than 14 days old
-  (absent a documented exception); most malicious publishes are caught within days.
+- **Cool-off period:** As a balanced default, do not install or upgrade to a release
+  less than 14 days old unless a reviewed exception applies; the delay targets the
+  window when newly compromised or broken releases are most likely to be detected and
+  yanked, though age alone is not proof that a package is safe.
   uv supports a relative
   [dependency cooldown](https://docs.astral.sh/uv/concepts/resolution/#dependency-cooldowns)
   such as `"14 days"`. This project records the policy in `uv.toml`; the Makefile, CI,
@@ -101,16 +106,25 @@ Its key defaults:
   [uv configuration](https://docs.astral.sh/uv/configuration/files/) cannot leak into
   the committed lockfile.
   Override it explicitly for a stricter window, such as
-  `UV_EXCLUDE_NEWER="30 days" make upgrade`. A reviewed emergency exception must be
-  equally explicit, using `UV_EXCLUDE_NEWER="0 days"` only for that invocation and
-  recording why the normal gate was bypassed.
+  `UV_EXCLUDE_NEWER="30 days" make upgrade`. For an approved fresh-release exception,
+  keep the global gate intact with a package-scoped `exclude-newer-package` entry in
+  `uv.toml`: use a timestamped cutoff (`package-name = "YYYY-MM-DDTHH:MM:SSZ"`) for a
+  third-party release such as a CVE fix and remove it once the release clears the normal
+  window, or `package-name = false` only for a standing first-party exemption.
+  Then run `UV_CONFIG_FILE="$PWD/uv.toml" uv lock --upgrade-package package-name` and
+  commit `uv.toml` and `uv.lock` together so `--locked` CI reproduces the exact
+  resolution.
 
-- **Vet before adding:** Confirm the package is actually needed and its name is spelled
-  correctly (typosquats are common), and prefer a little first-party code over a new
-  dependency.
+- **Vet before adding:** Confirm the package is needed, verify its canonical repository
+  and spelling (typosquats are common), inspect release notes and lockfile diffs, and
+  prefer small, well-tested first-party code over an unnecessary dependency (without
+  reimplementing cryptography or security-sensitive parsers).
 
-- **Pin, lock, and audit:** Commit your `uv.lock`, pin GitHub Actions to a commit SHA or
-  immutable tag, and run a vulnerability audit (e.g. `pip-audit`) after changes.
+- **Pin, lock, and audit:** Commit your `uv.lock`, pin GitHub Actions to full commit
+  SHAs, and run a vulnerability audit
+  (`uv audit --locked --config-file uv.toml --preview-features audit-command` or
+  `pip-audit`) after dependency changes.
+  Advisory audits catch known vulnerabilities but are not malware scanners.
 
 {% if publish_to_pypi -%}
 

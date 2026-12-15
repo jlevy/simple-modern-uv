@@ -42,7 +42,7 @@ benefit.
 
 ```bash
 cd ..
-uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
   --data package_name=<name> ... \
   gh:jlevy/simple-modern-uv <project>-template-render
 ```
@@ -64,8 +64,9 @@ Copy from the render, adapting as you go:
   Tests go in `tests/`.
 - **Copy verbatim**: `uv.toml`, `devtools/lint.py`, `Makefile`, `.gitignore` (merge with
   existing entries), `.github/workflows/ci.yml` (and `publish.yml` if publishing),
-  `docs/installation.md`, `docs/development.md`. Put project-specific uv indexes and
-  other resolution settings in `uv.toml` so the Makefile and CI use them consistently.
+  `docs/installation.md`, `docs/development.md` (and `docs/publishing.md` if
+  publishing). Put project-specific uv indexes and other resolution settings in `uv.toml`
+  so the Makefile and CI use them consistently.
 - **Agent instruction files**: copy `AGENTS.md` and `CLAUDE.md` from the render if the
   project has neither.
   If the project already has an `AGENTS.md`, keep its content and fold in the template’s
@@ -131,7 +132,12 @@ Copy from the render, adapting as you go:
 
 **mypy → BasedPyright**: drop `mypy.ini`/`[tool.mypy]`; the rendered
 `[tool.basedpyright]` block is the starting point.
-Existing `# type: ignore` comments still work.
+BasedPyright defaults `enableTypeIgnoreComments` to `false`, so existing
+`# type: ignore` comments are ignored by default: convert needed suppressions to
+rule-qualified `# pyright: ignore[ruleName]` comments (preferred; the template sets
+`reportIgnoreCommentWithoutRule = "error"` and
+`reportUnnecessaryTypeIgnoreComment = "error"`), or temporarily set
+`enableTypeIgnoreComments = true` during migration and ratchet it off later.
 If legacy code produces a wall of errors, see the FAQ: relax first, ratchet later.
 
 **Other linters (flake8, isort, black, pylint)**: delete their configs; ruff covers them
@@ -141,8 +147,8 @@ If legacy code produces a wall of errors, see the FAQ: relax first, ratchet late
 
 ```bash
 make install               # creates uv.lock; commit it
-make lint                  # codespell, ruff, and basedpyright
-make test
+make lint                  # auto-fixes codespell and ruff, then runs basedpyright
+make check                 # verify-only lock check, lint-check, and pytest, matching CI
 make build                 # only if publishing
 ```
 

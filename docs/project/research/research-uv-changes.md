@@ -1,6 +1,6 @@
 # Research: uv Changes Relevant to This Template
 
-**Last updated:** 2026-08-14
+**Last updated:** 2026-12-14
 
 **Author:** Joshua Levy (with agent assistance)
 
@@ -13,11 +13,11 @@ This template was created in March 2025, when uv was on 0.6.x. This living doc t
 uv’s evolution since then, focused on what matters to the template: defaults, build
 backends, publishing, supply-chain features, and anything that would change the
 template’s recommendations.
-At the v0.5.0 dependency freeze (2026-08-14T18:59:05Z), the latest uv was **0.12.4**.
-The template pins **0.12.0**, the newest version clearing the exact 14-day supply-chain
-cutoff. Version 0.12.1 missed the cutoff by 44 minutes, so it remains deferred with the
-newer patches. See the [release manifest](research-v0.5.0-supply-chain-manifest.md) for
-dates and provenance.
+At the v0.6.0 dependency freeze (2026-12-14T17:45:53Z), the latest uv was **0.13.15**.
+The template pins **0.13.10** (published 2026-11-24), the newest version clearing the
+14-day supply-chain cutoff (2026-11-30T17:45:53Z). See the
+[v0.6.0 release manifest](research-v0.6.0-supply-chain-manifest.md) for dates, hashes,
+and provenance.
 
 ## Timeline of Notable Changes
 
@@ -35,8 +35,8 @@ dates and provenance.
   default. **`uv format` introduced** (preview; delegates to a pinned Ruff).
 - **0.9.x (Oct 2025–Feb 2026)**: default Python bumped to **3.14** (3.14.0 final, Oct
   2025); free-threaded 3.14+ usable without opt-in.
-  As of 0.9.17, `UV_EXCLUDE_NEWER` accepts relative durations like `"14 days"` (the
-  template’s CI relies on this).
+  As of 0.9.17, `exclude-newer` and `UV_EXCLUDE_NEWER` accept relative durations like
+  `"14 days"` (generated `uv.toml` and repo CI rely on this).
 - **0.10.x (Feb–Mar 2026)**: `uv python upgrade`, `uv add --bounds`, and
   `uv workspace list/dir` stabilized.
   `uv venv` requires `--clear` to overwrite.
@@ -46,65 +46,97 @@ dates and provenance.
   2026-06-08): scans `uv.lock` against the OSV database, with
   `--ignore`/`--ignore-until-fixed`. Opt-in **malware checks** on `uv add`/`uv sync` via
   `UV_MALWARE_CHECK=1` (0.11.16+). **`uv check`** (0.11.18, preview): runs Astral’s ty
-  type checker. Python 3.15 betas are available in managed downloads; 3.15 final is
-  expected around October 2026. **0.11.25 and 0.11.28 harden archive handling** against
-  parser differentials.
-  Versions 0.11.29–0.11.33 add JSON output to `uv tree`, improve frozen-sync and
-  `exclude-newer` performance, add `uv lock --refresh`, tighten path and credential
-  handling, and extend the preview audit/malware/type-checking commands.
-- **0.12.x (Jul 2026–present)**: existing projects keep their build backend, while newly
-  initialized packages use `uv_build`. The resolver now prefers stable releases and
-  falls back to prereleases only when necessary.
-  Hash directives, archive and wheel paths, `pylock.toml`, project paths, and publish
-  filenames receive stricter validation; MD5-only hash checking is rejected.
-  `uv run path/to/script.py` discovers the project relative to the script, and Python
-  upgrade/reinstall flags and dependency-group names are validated more consistently.
-  These changes do not require a template migration, but they strengthen its existing
-  locked build and publish paths.
+  type checker. Archive-handling hardening against parser differentials (0.11.25,
+  0.11.28), JSON output for `uv tree`, `uv lock --refresh`, and frozen-sync
+  improvements.
+- **0.12.x (Jul–Oct 2026)**: resolver prefers stable releases and falls back to
+  prereleases only when necessary.
+  Stricter validation for hash directives, archive/wheel paths, `pylock.toml`, and
+  publish filenames; MD5-only hash checking rejected.
+  `uv audit` added preferred advisory ID ordering (PYSEC, GHSA, CVE) and
+  `--no-default-groups` support; `uv publish --trusted-publishing` CLI flags gained
+  explicit precedence over config.
+- **0.13.0–0.13.10 (Oct–Nov 2026, adopted in v0.6.0)**:
+  - **Python 3.15 is now the default stable Python version** (0.13.0, Oct 2026; managed
+    builds updated to CPython 3.15.2 in 0.13.10).
+  - Replaced `astral-tokio-tar` with `tar-codec`, rejecting hard links and unsupported
+    tar extensions; honors `--require-hashes` inside included constraints files; updates
+    cache entry format for faster performance.
+  - **0.13.2–0.13.8**: honors `--exclude-newer` even when a newer wheel is cached,
+    honors per-index `exclude-newer-package`, deduplicates aliased OSV records in
+    `uv audit`, fixes **GHSA-hq85-5cpj-mr62** in **0.13.4** (removes the compromised
+    `emSign ECC Root CA - G3` certificate via `webpki-root-certs 1.0.10`), and drops
+    Python 3.9/3.10 Docker images.
+  - **0.13.10 (2026-11-24)**: addresses **GHSA-vjvj-3m3f-fgmm**, updates
+    `webpki-root-certs` to `1.0.12` (removing additional eMudhra C1/C3 certs), validates
+    that dependency requirements in `uv.lock` match locked versions, explains *why*
+    `uv.lock` needs updating when `--locked` rejects it, reports missing lockfile
+    entries, and rejects wheels whose ZIP data descriptor and central directory disagree
+    on compressed size.
+- **0.13.11–0.13.15 (Dec 2026, deferred inside 14-day cool-off)**:
+  - **0.13.13**: improved `exclude-newer-package` lockfile reuse and tighter cutoff
+    validation; prevented registries from requesting Sigstore signing credentials during
+    trusted publishing.
+  - **0.13.14 (2026-12-10)**: introduced native **PEP 740 PyPI Publish attestations**
+    during trusted publishing behind the `pypi-attestations` preview feature (and
+    hardened `uv publish` exit status on malformed metadata/attestations).
+  - **0.13.15 (2026-12-12)**: scoped `--allow-insecure-host` strictly to matching hosts
+    during trusted publishing and attestation signing.
 
-(Compiled from the official
-[uv changelog](https://github.com/astral-sh/uv/blob/main/CHANGELOG.md) and
-[Astral blog](https://astral.sh/blog/); re-verify both sources when updating this
-document.)
+(Compiled from the official [uv releases](https://github.com/astral-sh/uv/releases) and
+[uv changelog](https://github.com/astral-sh/uv/blob/main/CHANGELOG.md); re-verify both
+sources when updating this document.)
 
 ## Decisions and Action Items for the Template
 
 1. **Stay on hatchling with uv-dynamic-versioning** (decision).
-   `uv_build` is uv’s default backend and production-stable, but it is deliberately
-   minimal: no plugin mechanism, so no dynamic versioning from git tags, which is core
-   to this template’s release model.
-   Revisit if uv grows native dynamic versioning.
-   The build backends are exact-pinned and mirrored in a locked `build` dependency
-   group; release builds use `--no-build-isolation` so `uv.lock` covers the build graph.
+   `uv_build` is uv’s default backend and production-stable, but it remains deliberately
+   minimal without a plugin hook for git-tag dynamic versioning, which is core to this
+   template’s release model.
+   The build backends are exact-pinned (`hatchling==1.33.0`,
+   `uv-dynamic-versioning==0.14.1`) and mirrored in a locked `build` dependency group;
+   release builds install `--only-group build` and run `--no-build-isolation` so
+   `uv.lock` governs the build graph.
 2. **Keep resolution policy in a checked-in `uv.toml`** (adopted):
-   `required-version = ">=0.12.0,<0.13"` keeps local lockfile writes on the same
-   reviewed uv minor line as pinned CI, and `exclude-newer = "14 days"` supplies the
-   safe default. The lower bound includes relative-duration cutoff support (introduced in
-   0.9.17) and the security hardening reviewed for this release; the upper bound keeps a
-   later uv minor out until the template has assessed it.
-   The Makefile and CI set `UV_CONFIG_FILE=uv.toml` so uv uses this file exclusively
-   instead of merging user- or system-level settings into `uv.lock`, matching uv’s
-   documented
-   [configuration-file precedence](https://docs.astral.sh/uv/configuration/files/).
-3. **Watch `uv audit` and malware checking**: `uv audit` is old enough to use as an
-   additional release-time check, but remains preview functionality in 0.12.0. Do not
-   make a preview command part of generated-project CI until it stabilizes.
-   Continue watching the opt-in malware-check settings for the same reason.
-4. **Keep `devtools/lint.py` over `uv format`/`uv check`** (decision).
-   One command runs codespell, ruff check, ruff format, and basedpyright together, which
-   neither uv command covers; `uv check` is also ty-based and preview (see the
+   `required-version = ">=0.13.10,<0.14"` aligns local lockfile writes with the
+   security-patched CI uv 0.13.10 floor, and `exclude-newer = "14 days"` sets the
+   balanced supply-chain default.
+   Package-scoped exceptions use `exclude-newer-package` in `uv.toml` (timestamped
+   cutoffs for temporary third-party exceptions; `false` only for standing first-party
+   exemptions) so the global gate stays active and `--locked` CI reproduces the
+   resolution. The Makefile and CI select `UV_CONFIG_FILE` by absolute path
+   (`$(CURDIR)/uv.toml` / `${{ github.workspace }}/uv.toml`) without setting a
+   workflow-level `UV_EXCLUDE_NEWER` override, so `uv.toml` remains the single source of
+   truth without merging ambient user config or silently downgrading stricter project
+   cooldowns. In `publish.yml`, `UV_CONFIG_FILE` is scoped to `jobs.build` only; the
+   checkout-free `jobs.publish` job sets `UV_NO_CONFIG: "1"` because no `uv.toml` exists
+   on disk.
+3. **Adopt Python 3.15 in CI and classifiers** (adopted in v0.6.0). Python 3.15 is final
+   (3.15.2) and uv 0.13’s default stable Python; Hatchling 1.33.0 and Ruff 0.17.6
+   support it natively.
+   The generated CI matrix now tests Python 3.11 through 3.15, and this repository’s own
+   CI tests both the 3.11 floor and 3.15 ceiling on every PR.
+4. **Watch `uv audit` and native `pypi-attestations` preview features** (watch list).
+   `uv audit` remains marked experimental (`--preview-features audit-command`) in
+   0.13.10; keep it as a release-time verification step (`updating.md`) rather than a
+   required generated CI job until it stabilizes.
+   Similarly, watch `0.13.14`’s `pypi-attestations` preview: rather than switching the
+   template from `uv publish` to `pypa/gh-action-pypi-publish` only to switch back, keep
+   `uv publish --trusted-publishing always` as default (with the reviewed SHA-pinned
+   `pypa/gh-action-pypi-publish@v1.14.3` documented in `publish.yml` for projects that
+   want PEP 740 attestations immediately) and adopt native `uv` attestations once
+   stabilized and past cool-off.
+5. **Adopt `setup-uv v10.4.0` security controls** (adopted in v0.6.0). Pin
+   `astral-sh/setup-uv` to `v10.4.0` with explicit `require-checksums: true` and the
+   verified `0.13.10` Linux SHA-256; gate `save-cache` on default-branch pushes in CI;
+   and enforce workflow-level `cache-mode: none` plus `enable-cache: false` in
+   `publish.yml`.
+6. **Keep `devtools/lint.py` over `uv format`/`uv check`** (decision).
+   One verify-only entry point (`make check`: `uv lock --check`,
+   `devtools/lint.py --check`, and `pytest`) runs lock verification, codespell, Ruff
+   lint, Ruff format, BasedPyright, and pytest together.
+   Re-evaluate `ty 1.x` separately once it clears the 14-day cool-off (see the
    [type-checker research doc](research-python-type-checkers.md)).
-5. **Python 3.15**: add to the CI matrix and classifiers when final (~Oct 2026).
-6. **uv pin currency**: bump the pinned uv in `template/.github/workflows/*` at each
-   update cycle to the newest version clearing the 14-day cool-off (0.12.0 at the v0.5.0
-   freeze). Update the setup-uv action and official platform checksum in the same
-   reviewed change.
-7. **Use `uv sync --locked` in CI and publishing** (adopted).
-   `--locked` installs from `uv.lock` and fails when `pyproject.toml` would change it.
-   `--frozen` skips that freshness check, so it can hide an uncommitted lockfile update
-   and is not the right verification contract for committed project metadata.
-   Selecting the project-owned `uv.toml` exclusively also makes the check portable
-   across machines with different user-level uv settings.
 
 <!-- This document follows common-doc-guidelines.md.
 See github.com/jlevy/practical-prose and review guidelines before editing.

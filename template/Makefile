@@ -4,16 +4,15 @@
 
 .DEFAULT_GOAL := default
 
-# Use only the checked-in project configuration. Otherwise uv merges user- and
-# system-level settings into uv.lock, which can make it fail on another machine.
+# Use only the checked-in uv.toml (which sets required-version and exclude-newer).
+# Otherwise uv merges user- and system-level settings into uv.lock, and hardcoding
+# UV_EXCLUDE_NEWER here would silently override stricter exclude-newer settings in
+# uv.toml. Per-invocation overrides like `UV_EXCLUDE_NEWER="30 days" make upgrade`
+# still take precedence over uv.toml.
 UV_CONFIG_FILE := $(CURDIR)/uv.toml
 export UV_CONFIG_FILE
 
-# Safe default for every dependency resolution invoked through this Makefile.
-UV_EXCLUDE_NEWER ?= 14 days
-export UV_EXCLUDE_NEWER
-
-.PHONY: default install lint lint-check test upgrade build clean
+.PHONY: default install lint lint-check test check upgrade build clean
 
 default: install lint test
 
@@ -29,6 +28,12 @@ lint-check:
 
 test:
 	uv run pytest
+
+# Verify-only handoff gate, matching CI (does not modify files).
+check:
+	uv lock --check
+	uv run --locked python devtools/lint.py --check
+	uv run --locked pytest
 
 upgrade:
 	uv sync --upgrade --all-extras --all-groups

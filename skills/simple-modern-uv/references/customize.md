@@ -14,7 +14,7 @@ Preferred: set the `package_license` answer (`MIT`, `Apache-2.0`, `BSD-3-Clause`
 re-answer it later with:
 
 ```bash
-uvx --exclude-newer "14 days" copier@9.17.0 update --data package_license=Apache-2.0
+uvx --exclude-newer "14 days" copier@9.19.1 update --data package_license=Apache-2.0
 ```
 
 This updates the `LICENSE` file and the `license` field in `pyproject.toml` together,
@@ -52,7 +52,7 @@ visibly deviates from a fresh render, make the answer explicit.
 ## Apps and CLIs (vs. Libraries)
 
 - Entry points live in `[project.scripts]`: `mycli = "my_module.cli:main"`; then
-  `UV_CONFIG_FILE=uv.toml uv run mycli` works and installs expose the command.
+  `UV_CONFIG_FILE="$PWD/uv.toml" uv run mycli` works and installs expose the command.
 - An app that’s not a library usually wants `publish_to_pypi=false`; it still gets the
   full dev workflow.
 - For a long-lived service, consider pinning the Python version with a `.python-version`
@@ -69,8 +69,15 @@ visibly deviates from a fresh render, make the answer explicit.
 - **OS matrix in CI**: edit `os:` in `.github/workflows/ci.yml`
   (`["ubuntu-latest", "macos-latest", "windows-latest"]`).
 - **Spell-check exceptions**: `[tool.codespell] ignore-words-list`.
+- **Package-scoped cool-off exceptions**: add `exclude-newer-package` in `uv.toml` (a
+  timestamped cutoff such as `"2026-12-14T18:00:00Z"` for a temporary third-party
+  release, or `false` only for a standing first-party exemption) rather than weakening
+  the global 14-day `exclude-newer` default, and commit `uv.toml` alongside `uv.lock`.
+- **Published sdist contents**: adjust `[tool.hatch.build.targets.sdist] include` in
+  `pyproject.toml` if your package ships extra data directories; keep repository
+  management files (`.github/`, `AGENTS.md`, `Makefile`, `devtools/`, `uv.lock`) out.
 
-After any customization, re-run `make lint` and `make test`.
+After any customization, re-run `make check`.
 
 <!-- This document follows common-doc-guidelines.md.
 See github.com/jlevy/practical-prose and review guidelines before editing.

@@ -1,5 +1,6 @@
-# CI for the template repo itself: renders the template and exercises the renders,
-# checks the update path from the previous release, and validates the agent skill.
+# CI for the template repo itself: formats docs, tests CI gate scripts, renders
+# the template across variants and Python floors/ceilings, checks direct update
+# paths from historical releases, and validates the agent skill.
 # (Released template versions are additionally gated on the downstream
 # jlevy/simple-modern-uv-template repo's CI; see updating.md.)
 
@@ -9,231 +10,387 @@ on:
   push:
     branches: ["main"]
   pull_request:
-    branches: ["main"]
 
 permissions:
   contents: read
 
+concurrency:
+  # Cancel superseded PR runs; never cancel or replace default-branch runs.
+  group: ci-yml-validation-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
-  # Pinned tool versions used to exercise the template. Keep the uv version in
-  # sync with template/.github/workflows/ci.yml when updating.
-  UV_VERSION: "0.12.0"
-  UV_CHECKSUM: "eaf842262aa1c418d8ecc5605f02ee1ebfd369124fa48548e85f9481a47831a9"
-  COPIER_SPEC: "copier@9.17.0"
-  # Default answers for test renders.
-  RENDER_ARGS: >-
-    --data package_name=smoke-test
-    --data "package_description=Render smoke test"
-    --data "package_author_name=Test Author"
-    --data package_author_email=test@example.com
-    --data package_github_org=testorg
+  # Pinned tool versions used to exercise the template. Keep UV_VERSION and
+  # UV_CHECKSUM in sync with template/.github/workflows/ci.yml and publish.yml
+  # (enforced by check_workflows.py parity).
+  UV_VERSION: "0.13.10"
+  UV_CHECKSUM: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+  UV_EXCLUDE_NEWER: "14 days"
+  COPIER_SPEC: "copier@9.19.1"
+  PYYAML_SPEC: "pyyaml==6.0.4"
 
 jobs:
   format-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
+          require-checksums: true
           enable-cache: false
       - name: Check doc formatting
         run: make format-check
+
+  ci-scripts-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.UV_CHECKSUM }}
+          require-checksums: true
+          enable-cache: false
+          python-version: "3.12"
+      - name: Test, lint, and type-check CI gate scripts
+        run: make test-scripts
 
   render-test:
     strategy:
       matrix:
         include:
-          - variant: default
-            extra_args: ""
+          - variant: default-py311
+            python_version: "3.11"
+            license_arg: ""
+            publish_arg: ""
+            expect_license: "true"
+            expect_publish: "true"
+          - variant: default-py315
+            python_version: "3.15"
+            license_arg: ""
+            publish_arg: ""
+            expect_license: "true"
+            expect_publish: "true"
           - variant: no-publish-proprietary
-            extra_args: "--data package_license=Proprietary --data publish_to_pypi=false"
+            python_version: "3.12"
+            license_arg: "Proprietary"
+            publish_arg: "false"
+            expect_license: "true"
+            expect_publish: "false"
           - variant: no-license
-            extra_args: "--data package_license=None"
+            python_version: "3.12"
+            license_arg: "None"
+            publish_arg: ""
+            expect_license: "false"
+            expect_publish: "true"
     runs-on: ubuntu-latest
-    env:
-      # Supply-chain cool-off for template dependency resolution, matching the
-      # template's own CI and the Makefile default (see updating.md).
-      UV_EXCLUDE_NEWER: "14 days"
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
-          enable-cache: true
-          # setup-uv v9 defaults to retaining wheels to reduce PyPI load. Keep
-          # that tradeoff explicit so a future action default cannot change it.
-          prune-cache: false
-          python-version: "3.12"
+          require-checksums: true
+          enable-cache: false
+          python-version: ${{ matrix.python_version }}
 
       - name: Render template (${{ matrix.variant }})
+        env:
+          LICENSE_ARG: ${{ matrix.license_arg }}
+          PUBLISH_ARG: ${{ matrix.publish_arg }}
         run: |
-          eval uvx "$COPIER_SPEC" copy --defaults --vcs-ref=$GITHUB_SHA \
-            $RENDER_ARGS ${{ matrix.extra_args }} "$GITHUB_WORKSPACE" /tmp/render
+          args=(
+            --defaults
+            --vcs-ref="$GITHUB_SHA"
+            --data package_name=smoke-test
+            --data "package_description=Render smoke test"
+            --data "package_author_name=Test Author"
+            --data package_author_email=test@example.com
+            --data package_github_org=testorg
+          )
+          if [ -n "$LICENSE_ARG" ]; then
+            args+=(--data "package_license=$LICENSE_ARG")
+          fi
+          if [ -n "$PUBLISH_ARG" ]; then
+            args+=(--data "publish_to_pypi=$PUBLISH_ARG")
+          fi
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            "${args[@]}" "$GITHUB_WORKSPACE" /tmp/render
 
-      - name: Inspect variant-specific output
+      - name: Inspect rendered files, workflows, and docs
+        env:
+          LICENSE_ARG: ${{ matrix.license_arg }}
+          EXPECT_PUBLISH: ${{ matrix.expect_publish }}
+          EXPECT_LICENSE: ${{ matrix.expect_license }}
         run: |
           cd /tmp/render
-          case "${{ matrix.variant }}" in
-            default)
-              test -f .github/workflows/publish.yml
-              test -f docs/publishing.md
-              grep -q 'license = "MIT"' pyproject.toml
-              head -1 LICENSE | grep -q "MIT License"
-              # Only the commented-out form may appear in the default render:
-              ! grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
-              grep -q 'uv sync --locked --all-extras --all-groups' \
-                .github/workflows/ci.yml
-              grep -q 'uv sync --locked --all-extras --all-groups' \
-                .github/workflows/publish.yml
-              grep -q 'UV_CONFIG_FILE: uv.toml' .github/workflows/ci.yml
-              grep -q 'UV_CONFIG_FILE: uv.toml' .github/workflows/publish.yml
-              grep -q 'enable-cache: false' .github/workflows/publish.yml
-              ;;
-            no-publish-proprietary)
-              test ! -e .github/workflows/publish.yml
-              test ! -e docs/publishing.md
-              grep -q 'license = "LicenseRef-Proprietary"' pyproject.toml
-              grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
-              ;;
-            no-license)
-              test ! -e LICENSE
-              ! grep -qE '^license = ' pyproject.toml
-              grep -q "No license chosen yet" pyproject.toml
-              test -f .github/workflows/publish.yml
-              ;;
-          esac
+          uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
+            "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
+            generated-ci .github/workflows/ci.yml
+
+          if [ "$EXPECT_PUBLISH" = "true" ]; then
+            test -f .github/workflows/publish.yml
+            test -f docs/publishing.md
+            grep -q 'https://pypi.org/project/smoke-test/' docs/publishing.md
+            grep -q 'Owner: `testorg`' docs/publishing.md
+            uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
+              "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
+              generated-publish .github/workflows/publish.yml
+            uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
+              "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
+              parity "$GITHUB_WORKSPACE/.github/workflows/ci.yml" \
+              .github/workflows/ci.yml .github/workflows/publish.yml
+            if grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml; then
+              echo "unexpected Private :: Do Not Upload classifier" >&2; exit 1
+            fi
+          else
+            test ! -e .github/workflows/publish.yml
+            test ! -e docs/publishing.md
+            uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
+              "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
+              parity "$GITHUB_WORKSPACE/.github/workflows/ci.yml" \
+              .github/workflows/ci.yml
+            grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
+          fi
+
+          if [ "$LICENSE_ARG" = "Proprietary" ]; then
+            grep -q 'license = "LicenseRef-Proprietary"' pyproject.toml
+            test -f LICENSE
+          elif [ "$EXPECT_LICENSE" = "false" ]; then
+            test ! -e LICENSE
+            if grep -qE '^license = ' pyproject.toml; then
+              echo "unexpected license field when package_license=None" >&2; exit 1
+            fi
+            grep -q "No license chosen yet" pyproject.toml
+          else
+            grep -q 'license = "MIT"' pyproject.toml
+            head -1 LICENSE | grep -q "MIT License"
+          fi
           test -f AGENTS.md
           test -f CLAUDE.md
           test -f uv.toml
-          grep -q '## Working with a Coding Agent' README.md
-          grep -q 'simple-modern-uv/tree/main/skills/simple-modern-uv' AGENTS.md
-          grep -q 'required-version = ">=0.12.0,<0.13"' uv.toml
-          grep -q 'exclude-newer = "14 days"' uv.toml
-          ! grep -q '^\[tool\.uv\]' pyproject.toml
-          grep -q 'UV_CONFIG_FILE := .*uv.toml' Makefile
-          grep -q '@AGENTS.md' CLAUDE.md
           test -f .copier-answers.yml
-          uvx flowmark-rs@0.3.2 --auto --check .
+          grep -q 'required-version = ">=0.13.10,<0.14"' uv.toml
+          grep -q 'exclude-newer = "14 days"' uv.toml
+          if grep -q '^\[tool\.uv\]' pyproject.toml; then
+            echo "unexpected [tool.uv] section in pyproject.toml" >&2; exit 1
+          fi
+          grep -q 'UV_CONFIG_FILE := .*uv.toml' Makefile
+          if grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_EXCLUDE_NEWER\b' Makefile; then
+            echo "unexpected UV_EXCLUDE_NEWER assignment in generated Makefile" >&2; exit 1
+          fi
+          grep -q '@AGENTS.md' CLAUDE.md
+          uvx --isolated --no-build --no-config flowmark-rs@0.4.0 --auto --check .
 
-      - name: Init git and install (the documented setup sequence)
-        # Mirrors the next-steps the template prints: commit first, then sync, so
-        # dynamic versioning gives the editable install a real version.
+      - name: Init git, install, lint, test, build, and smoke-test wheel
+        env:
+          EXPECT_LICENSE: ${{ matrix.expect_license }}
+          EXPECT_PUBLISH: ${{ matrix.expect_publish }}
         run: |
           cd /tmp/render
+          unset UV_EXCLUDE_NEWER
           export UV_CONFIG_FILE="$PWD/uv.toml"
           git init -q --initial-branch=main
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "Initial commit"
           uv sync --all-extras --all-groups
-          uv sync --locked --all-extras --all-groups
-          V=$(uv run python -c "from importlib.metadata import version; print(version('smoke-test'))")
-          echo "installed version: $V"
-          test "$V" != "0.0.0"
+          (cd /tmp && uv --project /tmp/render lock --check)
 
-      - name: Lint, test, build
-        run: |
-          cd /tmp/render
-          export UV_CONFIG_FILE="$PWD/uv.toml"
           mkdir -p tests/review-fixtures
           cp "$GITHUB_WORKSPACE/.github/fixtures/ruff-markdown-input.txt" \
             tests/review-fixtures/ruff-markdown.md
-          uv run python devtools/lint.py --check
-          uv run pytest
+          make check
+
           git tag v0.1.0
-          uv build --no-build-isolation
-          ls dist/ | grep -q "smoke_test-0.1.0-py3-none-any.whl"
+          uv sync --locked --only-group build
+          uv build --clear --no-build-isolation --offline
+          test -f dist/smoke_test-0.1.0-py3-none-any.whl
+          test -f dist/smoke_test-0.1.0.tar.gz
+
+          lic_flag="--expect-license"
+          [ "$EXPECT_LICENSE" = "false" ] && lic_flag="--no-expect-license"
+          env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config python \
+            "$GITHUB_WORKSPACE/.github/scripts/check_sdist.py" \
+            "$lic_flag" dist/smoke_test-0.1.0.tar.gz
+
+          SMOKE_DIR=$(mktemp -d)
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          (
+            cd "$SMOKE_DIR"
+            env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config \
+              --with /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl \
+              python -c "import importlib.metadata, smoke_test; assert importlib.metadata.version('smoke-test') == '0.1.0'; smoke_test.main()"
+            env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config \
+              --with /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl \
+              smoke-test
+            # Verify checkout-free publish config behavior (`UV_NO_CONFIG=1` succeeds;
+            # missing `UV_CONFIG_FILE` fails closed).
+            if [ "$EXPECT_PUBLISH" = "true" ]; then
+              env -u UV_CONFIG_FILE UV_NO_CONFIG=1 uv publish --dry-run \
+                --trusted-publishing never --publish-url http://127.0.0.1:1/ \
+                /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl
+              if UV_CONFIG_FILE="$SMOKE_DIR/missing-uv.toml" uv publish --dry-run \
+                --trusted-publishing never --publish-url http://127.0.0.1:1/ \
+                /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl; then
+                echo "expected missing UV_CONFIG_FILE to fail closed" >&2; exit 1
+              fi
+            fi
+          )
 
   update-path:
-    # D2 "answer-schema evolution" rule 4: a project rendered from the previous
-    # release must update cleanly to this commit. With --defaults the result must
-    # converge to a fresh render (no conflicts, no surprise file changes), and
-    # explicit --data overrides for newer questions must be honored.
+    strategy:
+      matrix:
+        from_ref: ["previous-release", "v0.4.0", "v0.2.20"]
     runs-on: ubuntu-latest
-    env:
-      UV_EXCLUDE_NEWER: "14 days"
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
+          require-checksums: true
           enable-cache: false
+          python-version: "3.12"
 
-      - name: Render from previous release tag
+      - name: Render historical base and verify direct Copier update
+        env:
+          FROM_REF: ${{ matrix.from_ref }}
         run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 "$GITHUB_SHA")
-          echo "Updating from $PREV_TAG to $GITHUB_SHA"
-          eval uvx "$COPIER_SPEC" copy --defaults --vcs-ref="$PREV_TAG" \
-            $RENDER_ARGS "$GITHUB_WORKSPACE" /tmp/old
+          if [ "$FROM_REF" = "previous-release" ]; then
+            BASE_TAG=$(git describe --tags --match 'v[0-9]*' --abbrev=0 "${GITHUB_SHA}^")
+            test "$(git rev-list -n 1 "$BASE_TAG")" != "$(git rev-parse "$GITHUB_SHA")"
+          else
+            BASE_TAG="$FROM_REF"
+          fi
+          echo "BASE_TAG=$BASE_TAG" >> "$GITHUB_ENV"
+          echo "Updating directly from $BASE_TAG to $GITHUB_SHA"
+
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            --defaults --vcs-ref="$BASE_TAG" \
+            --data package_name=smoke-test \
+            --data package_module=smoke_test \
+            --data "package_description=Render smoke test" \
+            --data "package_author_name=Test Author" \
+            --data package_author_email=test@example.com \
+            --data package_github_org=testorg \
+            "$GITHUB_WORKSPACE" /tmp/old
           cd /tmp/old
           git init -q --initial-branch=main
           git add -A
-          git -c user.email=ci@example.com -c user.name=CI commit -qm "From $PREV_TAG"
+          git -c user.email=ci@example.com -c user.name=CI commit -qm "From $BASE_TAG"
 
-      - name: Update to candidate commit with defaults
-        run: |
-          cd /tmp/old
-          eval uvx "$COPIER_SPEC" update --defaults --skip-answered \
-            --vcs-ref=$GITHUB_SHA
-          # No conflicts:
-          REJ=$(find . -name '*.rej' | wc -l); test "$REJ" -eq 0
-          # Converges to a fresh render of the candidate (the answers file differs
-          # only by _commit/_src_path bookkeeping, so exclude it):
-          eval uvx "$COPIER_SPEC" copy --defaults --vcs-ref=$GITHUB_SHA \
-            $RENDER_ARGS "$GITHUB_WORKSPACE" /tmp/fresh
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
+            --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
+          test "$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)" -eq 0
+          if grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .; then
+            echo "found inline conflict markers after Copier update" >&2; exit 1
+          fi
+          git diff --check
+
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            --defaults --vcs-ref="$GITHUB_SHA" \
+            --data package_name=smoke-test \
+            --data "package_description=Render smoke test" \
+            --data "package_author_name=Test Author" \
+            --data package_author_email=test@example.com \
+            --data package_github_org=testorg \
+            "$GITHUB_WORKSPACE" /tmp/fresh
           diff -r --exclude=.git --exclude=.copier-answers.yml /tmp/old /tmp/fresh
 
-      - name: Update honors --data overrides for newer questions
+          unset UV_EXCLUDE_NEWER
+          export UV_CONFIG_FILE="$PWD/uv.toml"
+          git add -A
+          git -c user.email=ci@example.com -c user.name=CI commit -qm "Updated to candidate"
+          uv sync --all-extras --all-groups
+          (cd /tmp && uv --project /tmp/old lock --check)
+          make check
+
+      - name: Customized project preserves edits, surfaces strict lint, and honors overrides
+        if: matrix.from_ref == 'previous-release'
         run: |
-          eval uvx "$COPIER_SPEC" copy --defaults \
-            --vcs-ref="$(git describe --tags --abbrev=0 "$GITHUB_SHA")" \
-            $RENDER_ARGS "$GITHUB_WORKSPACE" /tmp/old2
-          cd /tmp/old2
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            --defaults --vcs-ref="$BASE_TAG" \
+            --data package_name=smoke-test \
+            --data package_module=smoke_test \
+            --data "package_description=Render smoke test" \
+            --data "package_author_name=Test Author" \
+            --data package_author_email=test@example.com \
+            --data package_github_org=testorg \
+            "$GITHUB_WORKSPACE" /tmp/custom
+          cd /tmp/custom
           git init -q --initial-branch=main
           git add -A
-          git -c user.email=ci@example.com -c user.name=CI commit -qm "old"
-          eval uvx "$COPIER_SPEC" update --defaults --skip-answered \
-            --vcs-ref=$GITHUB_SHA --data publish_to_pypi=false
+          git -c user.email=ci@example.com -c user.name=CI commit -qm "From $BASE_TAG"
+
+          printf '# Local Architecture\n\nCustom project notes.\n' > docs/architecture.md
+          sed -i 's/# ignore-words-list = "foo,bar"/ignore-words-list = "mycustomword"/' pyproject.toml
+          printf 'VALUE = 1\nimport os\n\n\ndef legacy_helper() -> str:\n    return os.name  # pyright: ignore\n' > src/smoke_test/legacy.py
+          git add -A
+          git -c user.email=ci@example.com -c user.name=CI commit -qm "Local customizations"
+
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
+            --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA" \
+            --data publish_to_pypi=false
+          test "$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)" -eq 0
+          if grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .; then
+            echo "found inline conflict markers after Copier update" >&2; exit 1
+          fi
+          git diff --check
+          test -f docs/architecture.md
           test ! -e .github/workflows/publish.yml
-          grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
+          test ! -e docs/publishing.md
+          grep -q '^ignore-words-list = "mycustomword"$' pyproject.toml
+          grep -q '^publish_to_pypi: false$' .copier-answers.yml
+
+          unset UV_EXCLUDE_NEWER
+          export UV_CONFIG_FILE="$PWD/uv.toml"
+          uv sync --all-extras --all-groups
+          set +e
+          LINT_OUT=$(uv run python devtools/lint.py --check 2>&1)
+          LINT_RC=$?
+          set -e
+          printf '%s\n' "$LINT_OUT" | sed 's/^/| /'
+          test "$LINT_RC" -ne 0
+          printf '%s\n' "$LINT_OUT" | grep -q 'E402'
+          printf '%s\n' "$LINT_OUT" | grep -q 'reportIgnoreCommentWithoutRule'
+
+          printf 'import os\n\nVALUE = 1\n\n\ndef legacy_helper() -> str:\n    return os.name\n' > src/smoke_test/legacy.py
+          make check
 
   skill-validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.UV_CHECKSUM }}
+          require-checksums: true
+          enable-cache: false
+          python-version: "3.12"
       - name: Validate skill structure and frontmatter
         env:
           NPM_CONFIG_IGNORE_SCRIPTS: "true"
-          NPM_CONFIG_BEFORE: "2026-06-29T03:27:33Z"
+          NPM_CONFIG_BEFORE: "2026-11-30T17:45:53Z"
         run: npx --yes skills-ref@0.1.5 validate skills/simple-modern-uv
-      - name: Check agent installation selects this repository's public skill
-        run: grep -q -- '--skill simple-modern-uv --yes' README.md
-      - name: Check that relative links in skill docs resolve
-        run: |
-          cd skills/simple-modern-uv
-          FAIL=0
-          for f in SKILL.md references/*.md; do
-            dir=$(dirname "$f")
-            for link in $(grep -oE '\]\(([^)#]+)\)' "$f" | sed 's/](\(.*\))/\1/'); do
-              case "$link" in
-                http*|mailto:*) continue ;;
-              esac
-              if [ ! -e "$dir/$link" ]; then
-                echo "BROKEN: $f -> $link"; FAIL=1
-              fi
-            done
-          done
-          exit $FAIL
+      - name: Validate skill links and README installer selector
+        run: uv run --isolated --no-project --no-build --no-config python .github/scripts/check_skill_links.py .

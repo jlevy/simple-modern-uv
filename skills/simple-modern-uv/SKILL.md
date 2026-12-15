@@ -89,7 +89,7 @@ Infer author name, author email, and GitHub organization from project metadata, 
 remote, and authenticated GitHub state.
 Include the inferred values in the confirmation summary rather than asking separately.
 
-For new projects, apply the template conventions: `src/` layout, Python 3.11+, line
+For new projects, apply the template conventions: `src/` layout, Python 3.11–3.15, line
 length 100, and tag-derived versions beginning with `v0.1.0`. For published migrations,
 the next tag must exceed the published version.
 For selective and core adoption, preserve existing choices unless the requested feature
@@ -116,9 +116,10 @@ These are project decisions, not incidental implementation details.
 ## Verification and Handoff
 
 Verify every touched path.
-Full and core adoption normally require `make install`, `make lint`, and `make test`;
-publishable projects also require `make build`. Selective adoption runs the smallest
-commands that prove the selected features and their failure paths.
+Full and core adoption normally require `make install` and `make check`
+(`uv lock --check`, `lint-check`, and `pytest`); publishable projects also require
+`make build`. Selective adoption runs the smallest commands that prove the selected
+features and their failure paths.
 Validate workflow syntax and preserve existing tests whenever CI changes.
 
 Before reporting success, summarize five categories:

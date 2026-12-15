@@ -16,35 +16,39 @@ make install     # uv sync --all-extras --all-groups (install all deps into .ven
 make lint        # auto-format and lint: codespell, ruff check --fix, ruff format, basedpyright
 make lint-check  # check-only variant, matching CI (fails instead of fixing)
 make test        # uv run pytest
+make check       # verify-only handoff gate: locked lint-check and pytest
 make build       # locked, non-isolated uv build (wheel and sdist)
 ```
 
 Or call uv directly with the checked-in configuration:
-`UV_CONFIG_FILE=uv.toml uv run pytest tests/test_foo.py`,
-`UV_CONFIG_FILE=uv.toml uv add --exclude-newer "14 days" some-package`, or
-`UV_CONFIG_FILE=uv.toml uv run python -m {{ package_module }}`.
+`UV_CONFIG_FILE="$PWD/uv.toml" uv run pytest tests/test_foo.py`,
+`UV_CONFIG_FILE="$PWD/uv.toml" uv add some-package`, or
+`UV_CONFIG_FILE="$PWD/uv.toml" uv run python -m {{ package_module }}`.
 
 ## Conventions
 
 - **Layout**: `src/` layout; code in `src/{{ package_module }}/`, tests in `tests/`.
 
-- **Python**: 3.11+ only; use modern typing (full annotations, no `from __future__`).
+- **Python**: 3.11+ only; use modern typing (full annotations, built-in generics, and
+  `X | Y` unions).
 
 - **Lint/format**: ruff (line length 100) plus codespell; type checking is
   [basedpyright](https://docs.basedpyright.com/). Tool settings live in
-  `pyproject.toml`; project-owned uv settings live in `uv.toml`. Run `make lint` before
-  committing.
+  `pyproject.toml`; project-owned uv settings live in `uv.toml`. Run `make check` before
+  handing off changes.
 
-- **Dependencies**: add with `UV_CONFIG_FILE=uv.toml uv add --exclude-newer "14 days"`
-  (runtime) or `UV_CONFIG_FILE=uv.toml uv add --dev --exclude-newer "14 days"` (dev).
-  Commit `uv.lock`. Don’t use pip, poetry, or requirements.txt.
+- **Dependencies**: add with `UV_CONFIG_FILE="$PWD/uv.toml" uv add` (runtime) or
+  `UV_CONFIG_FILE="$PWD/uv.toml" uv add --dev` (dev); `uv.toml` enforces the 14-day
+  cool-off. Keep any approved fresh-release exception package-scoped in `uv.toml` via
+  `exclude-newer-package`. Commit `uv.lock`. Don’t use pip, poetry, or
+  `requirements.txt`.
 
 - **Versioning**: the version comes from git tags via dynamic versioning; never edit a
   version number in `pyproject.toml`.
   {%- if publish_to_pypi %}
 
-- **Publishing**: releases are published to PyPI by tagging `vX.Y.Z` (see
-  `docs/publishing.md`).
+- **Publishing**: releases are published to PyPI from published GitHub Releases via the
+  `pypi` environment (see `docs/publishing.md`).
   {%- endif %}
 
 See [docs/development.md](docs/development.md) for full developer workflows.

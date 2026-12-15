@@ -14,7 +14,7 @@ inferred identity in one message.
 Replace the example values and omit keys that should keep their defaults:
 
 ```bash
-uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
   --data package_name=acme-widgets \
   --data "package_description=One-line description" \
   --data "package_author_name=Jane Doe" \
@@ -44,12 +44,12 @@ git commit -m "Add uv.lock."
 
 ## Verify and Hand Off
 
-Run `make lint` and `make test`. For a publishable package, also run `make build` and
-confirm the wheel has a sensible development version.
+Run `make check`. For a publishable package, also run `make build` and confirm the wheel
+has a sensible development version.
 
 Offer the next useful steps: fill in `README.md`, create and push to an empty GitHub
-repository, configure the PyPI Trusted Publisher if applicable, and tag `v0.1.0` when
-the first release is ready.
+repository, create the `pypi` GitHub environment and configure the PyPI Trusted
+Publisher if applicable, and tag `v0.1.0` when the first release is ready.
 Report the result as full template-managed adoption.
 
 <!-- This document follows common-doc-guidelines.md.

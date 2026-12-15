@@ -20,9 +20,9 @@ file must be copied verbatim.
 | uv dependency management | `uv.toml`, `uv.lock`, PEP 621 dependencies and groups, install/upgrade Make targets | Does not require changing a working build backend, package layout, or versioning scheme |
 | Linting and typing | `devtools/lint.py`, Ruff, codespell, BasedPyright settings and dev dependencies, lint Make targets | Adopt individual tools only when requested; translate existing ignores and avoid a repository-wide cleanup unrelated to the request |
 | Tests | pytest dependencies and settings, `tests/`, test Make target | Preserve the existing test layout and plugins unless they conflict |
-| GitHub Actions CI | pinned checkout/setup-uv actions, Python matrix, locked install, lint and test steps | Requires commands and lock policy that work locally; adapt rather than duplicate an existing workflow |
-| Packaging and versions | Hatchling, uv-dynamic-versioning, locked build group, tag-derived versions | Material release-model change; require explicit user agreement before replacing another backend or version source |
-| PyPI publishing | OIDC workflow and `docs/publishing.md` | Requires compatible packaging/versioning and explicit intent to publish; omit for private projects and unpublished apps |
+| GitHub Actions CI | pinned checkout/setup-uv actions with checksum enforcement, Python matrix, and locked lint/test job | Requires commands and lock policy that work locally; adapt rather than duplicate an existing workflow |
+| Packaging and versions | Hatchling, uv-dynamic-versioning, locked `build` group, explicit sdist allowlist, tag-derived versions | Material release-model change; require explicit user agreement before replacing another backend or version source |
+| PyPI publishing | Two-job OIDC workflow (`build → publish`), `pypi` environment, and `docs/publishing.md` | Requires compatible packaging/versioning and explicit intent to publish; omit for private projects and unpublished apps |
 | Developer docs | README links plus installation, development, and publishing guides | Merge useful sections; never replace substantive project documentation with template placeholders |
 | Supply-chain policy | 14-day resolution cool-off, reviewed pins, checksums, full action SHAs, locked CI | Apply to the package runner and CI paths actually adopted by the project |
 | Template lineage | `.copier-answers.yml` | **Never adopt ad hoc.** It is valid only after a deliberate full migration or fresh render |
@@ -42,7 +42,7 @@ file must be copied verbatim.
    Do not render over the target repository.
 
    ```bash
-   uvx --exclude-newer "14 days" copier@9.17.0 copy --defaults \
+   uvx --exclude-newer "14 days" copier@9.19.1 copy --defaults \
      --data package_name=<existing-package-name> \
      --data package_github_org=<existing-org> \
      gh:jlevy/simple-modern-uv ../<project>-smu-reference

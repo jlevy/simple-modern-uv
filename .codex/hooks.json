@@ -6,7 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .codex/tbd-session.sh"
+            "command": "bash -c 'repo_root=$(pwd -P); while [ \"$repo_root\" != \"/\" ] && [ ! -e \"$repo_root/.git\" ]; do repo_root=${repo_root%/*}; [ -n \"$repo_root\" ] || repo_root=/; done; if [ ! -f \"$repo_root/.codex/hooks.json\" ]; then exit 0; fi; if [ ! -f \"$repo_root/.codex/tbd-session.sh\" ]; then echo \"[tbd] Cannot locate the Codex session hook.\" >&2; exit 1; fi; exec bash \"$repo_root/.codex/tbd-session.sh\"'",
+            "commandWindows": "node -e \"const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');let root=process.cwd();while(!fs.existsSync(path.join(root,'.git'))){const parent=path.dirname(root);if(parent===root)process.exit(0);root=parent;}if(!fs.existsSync(path.join(root,'.codex/hooks.json')))process.exit(0);const script=path.join(root,'.codex/tbd-session.sh');if(!fs.existsSync(script)){console.error('[tbd] Cannot locate the Codex session hook.');process.exit(1);}const result=cp.spawnSync('bash',[script.replaceAll(String.fromCharCode(92),'/')],{stdio:'inherit'});if(result.error)console.error('[tbd] Cannot run the Codex hook: '+result.error.message);process.exit(result.status??1);\""
           }
         ]
       },
@@ -15,7 +16,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .codex/ensure-gh-cli.sh",
+            "command": "bash -c 'repo_root=$(pwd -P); while [ \"$repo_root\" != \"/\" ] && [ ! -e \"$repo_root/.git\" ]; do repo_root=${repo_root%/*}; [ -n \"$repo_root\" ] || repo_root=/; done; if [ ! -f \"$repo_root/.codex/hooks.json\" ]; then exit 0; fi; if [ ! -f \"$repo_root/.codex/ensure-gh-cli.sh\" ]; then echo \"[tbd] Cannot locate the Codex gh CLI hook.\" >&2; exit 1; fi; exec bash \"$repo_root/.codex/ensure-gh-cli.sh\"'",
+            "commandWindows": "node -e \"const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');let root=process.cwd();while(!fs.existsSync(path.join(root,'.git'))){const parent=path.dirname(root);if(parent===root)process.exit(0);root=parent;}if(!fs.existsSync(path.join(root,'.codex/hooks.json')))process.exit(0);const script=path.join(root,'.codex/ensure-gh-cli.sh');if(!fs.existsSync(script)){console.error('[tbd] Cannot locate the Codex gh CLI hook.');process.exit(1);}const result=cp.spawnSync('bash',[script.replaceAll(String.fromCharCode(92),'/')],{stdio:'inherit'});if(result.error)console.error('[tbd] Cannot run the Codex hook: '+result.error.message);process.exit(result.status??1);\"",
             "timeout": 120
           }
         ]
@@ -27,7 +29,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .codex/tbd-session.sh --brief"
+            "command": "bash -c 'repo_root=$(pwd -P); while [ \"$repo_root\" != \"/\" ] && [ ! -e \"$repo_root/.git\" ]; do repo_root=${repo_root%/*}; [ -n \"$repo_root\" ] || repo_root=/; done; if [ ! -f \"$repo_root/.codex/hooks.json\" ]; then exit 0; fi; if [ ! -f \"$repo_root/.codex/tbd-session.sh\" ]; then echo \"[tbd] Cannot locate the Codex session hook.\" >&2; exit 1; fi; exec bash \"$repo_root/.codex/tbd-session.sh\" --brief'",
+            "commandWindows": "node -e \"const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');let root=process.cwd();while(!fs.existsSync(path.join(root,'.git'))){const parent=path.dirname(root);if(parent===root)process.exit(0);root=parent;}if(!fs.existsSync(path.join(root,'.codex/hooks.json')))process.exit(0);const script=path.join(root,'.codex/tbd-session.sh');if(!fs.existsSync(script)){console.error('[tbd] Cannot locate the Codex session hook.');process.exit(1);}const result=cp.spawnSync('bash',[script.replaceAll(String.fromCharCode(92),'/'),'--brief'],{stdio:'inherit'});if(result.error)console.error('[tbd] Cannot run the Codex hook: '+result.error.message);process.exit(result.status??1);\""
           }
         ]
       }
@@ -38,7 +41,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .codex/tbd-closing-reminder.sh"
+            "command": "bash -c 'repo_root=$(pwd -P); while [ \"$repo_root\" != \"/\" ] && [ ! -e \"$repo_root/.git\" ]; do repo_root=${repo_root%/*}; [ -n \"$repo_root\" ] || repo_root=/; done; if [ ! -f \"$repo_root/.codex/hooks.json\" ]; then exit 0; fi; if [ ! -f \"$repo_root/.codex/tbd-closing-reminder.sh\" ]; then echo \"[tbd] Cannot locate the Codex closing hook.\" >&2; exit 1; fi; exec bash \"$repo_root/.codex/tbd-closing-reminder.sh\"'",
+            "commandWindows": "node -e \"const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');let root=process.cwd();while(!fs.existsSync(path.join(root,'.git'))){const parent=path.dirname(root);if(parent===root)process.exit(0);root=parent;}if(!fs.existsSync(path.join(root,'.codex/hooks.json')))process.exit(0);const script=path.join(root,'.codex/tbd-closing-reminder.sh');if(!fs.existsSync(script)){console.error('[tbd] Cannot locate the Codex closing hook.');process.exit(1);}const result=cp.spawnSync('bash',[script.replaceAll(String.fromCharCode(92),'/')],{stdio:'inherit'});if(result.error)console.error('[tbd] Cannot run the Codex hook: '+result.error.message);process.exit(result.status??1);\""
           }
         ]
       }

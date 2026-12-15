@@ -1,0 +1,14 @@
+{
+  "include": ["."],
+  "exclude": ["**/__pycache__"],
+  "extraPaths": ["."],
+  "pythonVersion": "3.12",
+  "reportIgnoreCommentWithoutRule": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error",
+  "reportMissingTypeStubs": false,
+  "reportUnusedCallResult": false,
+  "reportAny": false,
+  "reportExplicitAny": false,
+  "reportImplicitStringConcatenation": false,
+  "reportUnreachable": false
+}
