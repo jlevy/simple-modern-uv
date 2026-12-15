@@ -7,8 +7,8 @@ workflow.
 Thanks to [uv-dynamic-versioning](https://github.com/ninoseki/uv-dynamic-versioning/)
 and [`.github/workflows/publish.yml`](../.github/workflows/publish.yml), creating a
 published GitHub Release (for example `v0.1.0`) validates the commit, builds the source
-and wheel distributions from locked inputs, smoke-tests the wheel outside the source
-tree, and publishes those exact files to PyPI through OIDC Trusted Publishing.
+and wheel distributions from locked inputs, and publishes those exact files to PyPI
+through OIDC Trusted Publishing in an isolated checkout-free `publish` job.
 
 ## First-Time Setup
 
@@ -126,11 +126,9 @@ Follow this checklist for each new release.
 
    - **Major** (`v0.6.0` → `v1.0.0`): breaking changes
 
-   - **Pre-release** (`v0.6.0rc1`, `v0.6.0a1`, `v0.6.0b1`): PEP 440 pre-release tags
-     publish to PyPI only when the GitHub Release is marked as a **Pre-release**
-     (`--prerelease`). Conversely, final versions such as `v0.6.0` must not be marked as
-     a pre-release; `publish.yml` checks that the built distribution versions match the
-     release tag and fails in `build` on any mismatch before uploading to PyPI.
+   - **Pre-release** (`v0.6.0rc1`, `v0.6.0a1`, `v0.6.0b1`): use a PEP 440 pre-release
+     tag and mark the GitHub Release as a **Pre-release** (`--prerelease`); do not mark
+     final tags such as `v0.6.0` as pre-releases.
 
 ### Create the Release
 
@@ -192,8 +190,7 @@ Follow this checklist for each new release.
   artifacts were affected.
 
 - **Optional PEP 740 attestations:** The workflow publishes with `uv publish` by default
-  and records and verifies `sha256sum dist/*` across `build` and `publish` (printing the
-  digests in both logs for auditability).
+  and logs `sha256sum dist/*` in both `build` and `publish` for auditability.
   If you want PyPI PEP 740 provenance attestations before native `uv publish`
   attestation generation stabilizes, switch the final upload step to the reviewed
   `pypa/gh-action-pypi-publish` pin commented inside `publish.yml`.
