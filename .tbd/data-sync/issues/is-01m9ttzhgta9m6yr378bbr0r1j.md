@@ -5,7 +5,7 @@ title: "v0.6.0 modernization: senior engineering review, toolchain refresh, and 
 kind: epic
 status: in_progress
 priority: 1
-version: 14
+version: 16
 delegate: antigravity-f9839c90@macbookpro
 labels: []
 dependencies: []
@@ -22,9 +22,11 @@ child_order_hints:
   - is-01m9vbx5f0f2xfg3mqp9jc7abz
   - is-01m9vg67q4b3e1b3bzbggtcsvp
   - is-01m9vg69g9fmk9z4v5vxhap6rc
+  - is-01m9wpfpxbrvvh1vmhf5z0szn4
+  - is-01m9wpjpwam5bbg26p1y6y1h5w
 hold: null
 hold_until: null
 created_at: 2026-12-14T17:53:03.508Z
-updated_at: 2026-12-15T00:03:44.776Z
+updated_at: 2026-12-15T11:14:37.577Z
 started_at: 2026-12-14T17:53:19.228Z
 ---
