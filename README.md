@@ -479,9 +479,10 @@ follows:
 - **Pin, lock, and isolate publishing:** Commit your `uv.lock`, build distributions
   offline from the locked `build` dependency group (`--no-build-isolation --offline`),
   pin GitHub Actions to full commit SHAs with `require-checksums: true` on `setup-uv`,
-  keep release workflows at `cache-mode: none`, verify `dist/` SHA-256 digests across
-  jobs, and isolate PyPI OIDC credentials in a dedicated `publish` job bound to
-  `environment: pypi` with no repository checkout (`UV_NO_CONFIG: "1"`).
+  keep release workflows at `cache-mode: none`, pass exact `artifact-ids` and log
+  `sha256sum dist/*` in both jobs, and isolate PyPI OIDC credentials in a dedicated
+  `publish` job bound to `environment: pypi` with no repository checkout
+  (`UV_NO_CONFIG: "1"`).
 
 See [updating.md](updating.md#supply-chain-hygiene) for how this template applies these.
 

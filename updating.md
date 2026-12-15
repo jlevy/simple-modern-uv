@@ -11,9 +11,9 @@ There are two repos involved:
   This repo’s own CI (`.github/workflows/ci.yml`) makes PRs self-validating: it runs
   unit-tested CI gate validators (with negative probes), renders the template across
   default/non-default variants and floor/ceiling Python versions, runs the full
-  lint/test/build/sdist/wheel-smoke cycle on each render, preflights the zero-scope
-  publish environment, runs direct update-path tests from the previous release and
-  representative historical tags, and validates the agent skill
+  lint/test/build/sdist/wheel-smoke cycle on each render (including checkout-free
+  `UV_NO_CONFIG=1` publish config probes), runs direct update-path tests from the
+  previous release and representative historical tags, and validates the agent skill
   (`skills/simple-modern-uv/`).
 - **Downstream project(s)**: Projects created from the template (e.g.
   [`jlevy/simple-modern-uv-template`](https://github.com/jlevy/simple-modern-uv-template)).
@@ -254,9 +254,9 @@ In the template repo, update these files as needed:
   `exclude-newer = "14 days"` in `uv.toml` and select that file explicitly with absolute
   `UV_CONFIG_FILE` in the generated Makefile and `ci.yml`, so standard workflows keep
   the cool-off without merging ambient user settings into `uv.lock`. In `publish.yml`,
-  scope `UV_CONFIG_FILE` to `jobs.validate` and `jobs.build` only, and set
-  `UV_NO_CONFIG: "1"` on the checkout-free `jobs.publish` job (which has no `uv.toml` on
-  disk and would fail closed if `UV_CONFIG_FILE` were inherited)
+  scope `UV_CONFIG_FILE` to `jobs.build` only, and set `UV_NO_CONFIG: "1"` on the
+  checkout-free `jobs.publish` job (which has no `uv.toml` on disk and would fail closed
+  if `UV_CONFIG_FILE` were inherited)
 - Review the [uv changes research](docs/project/research/research-uv-changes.md) and
   [type-checker research](docs/project/research/research-python-type-checkers.md) for
   new tooling changes the template should adopt or explicitly decline

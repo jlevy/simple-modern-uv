@@ -124,10 +124,10 @@ newer than that are deliberately invisible.
 The Makefile and CI select that file exclusively with `UV_CONFIG_FILE` (without setting
 `UV_EXCLUDE_NEWER` in generated workflows), keeping `uv.toml` as the single source of
 truth so stricter project cooldowns are never silently overridden.
-(In `publish.yml`, `jobs.validate` and `jobs.build` set `UV_CONFIG_FILE`, while the
-checkout-free `jobs.publish` job sets `UV_NO_CONFIG: "1"` because no `uv.toml` is on
-disk.) This is a balanced default against newly compromised or broken releases; do not
-disable the global gate to pull in a fresh package.
+(In `publish.yml`, `jobs.build` sets `UV_CONFIG_FILE`, while the checkout-free
+`jobs.publish` job sets `UV_NO_CONFIG: "1"` because no `uv.toml` is on disk.)
+This is a balanced default against newly compromised or broken releases; do not disable
+the global gate to pull in a fresh package.
 
 For an approved exception (such as a CVE fix or a first-party package you maintain), add
 a package-scoped entry in `uv.toml` (for example

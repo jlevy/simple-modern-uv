@@ -175,10 +175,11 @@ Local and CI verification across Stack #40 confirmed:
 4. Direct Copier `9.19.1` updates from `v0.5.0`, `v0.4.0`, and `v0.2.20` using explicit
    `--conflict rej` plus inline conflict-marker and `git diff --check` assertions
    converged with fresh renders with zero `.rej` files and zero conflict markers.
-   The customized `v0.5.0` fixture verified that local edits survive while `E402`,
-   `reportIgnoreCommentWithoutRule`, and `reportUnnecessaryTypeIgnoreComment` fail
-   loudly until fixed, and the `--data publish_to_pypi=false` override leg converged
-   cleanly.
+   The customized `v0.5.0` fixture verified that local edits survive while `E402` and
+   `reportIgnoreCommentWithoutRule` fail loudly until fixed (with
+   `reportUnnecessaryTypeIgnoreComment = "error"` also verified locally against
+   `basedpyright --stats`), and the `--data publish_to_pypi=false` override leg
+   converged cleanly.
 5. `skills@1.5.18 --version` and `skills-ref@0.1.5 validate skills/simple-modern-uv`
    passed under `NPM_CONFIG_IGNORE_SCRIPTS=true` and
    `NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z`.

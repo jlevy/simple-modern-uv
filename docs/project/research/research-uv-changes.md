@@ -108,9 +108,9 @@ sources when updating this document.)
    (`$(CURDIR)/uv.toml` / `${{ github.workspace }}/uv.toml`) without setting a
    workflow-level `UV_EXCLUDE_NEWER` override, so `uv.toml` remains the single source of
    truth without merging ambient user config or silently downgrading stricter project
-   cooldowns. In `publish.yml`, `UV_CONFIG_FILE` is scoped to `jobs.validate` and
-   `jobs.build` only; the checkout-free `jobs.publish` job sets `UV_NO_CONFIG: "1"`
-   because no `uv.toml` exists on disk.
+   cooldowns. In `publish.yml`, `UV_CONFIG_FILE` is scoped to `jobs.build` only; the
+   checkout-free `jobs.publish` job sets `UV_NO_CONFIG: "1"` because no `uv.toml` exists
+   on disk.
 3. **Adopt Python 3.15 in CI and classifiers** (adopted in v0.6.0). Python 3.15 is final
    (3.15.2) and uv 0.13’s default stable Python; Hatchling 1.33.0 and Ruff 0.17.6
    support it natively.
