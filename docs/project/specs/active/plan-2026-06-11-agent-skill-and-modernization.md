@@ -158,8 +158,7 @@ core-toolchain aligned rather than template-managed.
 The user pastes one thing into a compatible agent (both variants in the README):
 
 ```shell
-NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z \
-  npx --yes skills@1.5.18 add jlevy/simple-modern-uv --skill simple-modern-uv --yes
+npx --yes skills@1.5.18 add jlevy/simple-modern-uv --skill simple-modern-uv --yes
 ```
 
 > Use the simple-modern-uv skill to start a new Python project called acme-widgets.

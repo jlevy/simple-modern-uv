@@ -30,10 +30,12 @@ the installer supports Claude Code, Codex, Cursor, Gemini CLI, and other compati
 agents:
 
 ```shell
-NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z \
-  npx --yes skills@1.5.18 add jlevy/simple-modern-uv \
-    --skill simple-modern-uv --yes
+npx --yes skills@1.5.18 add jlevy/simple-modern-uv --skill simple-modern-uv --yes
 ```
+
+*(Configure npm supply-chain defaults such as `ignore-scripts=true` and a 14-day release
+cool-off per [supply-chain-hardening](https://github.com/jlevy/supply-chain-hardening)
+so one-off `npx` commands stay protected automatically.)*
 
 Then describe the outcome rather than translating it into template commands:
 
