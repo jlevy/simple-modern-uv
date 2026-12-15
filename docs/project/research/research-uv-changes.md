@@ -64,13 +64,15 @@ and provenance.
     cache entry format for faster performance.
   - **0.13.2–0.13.8**: honors `--exclude-newer` even when a newer wheel is cached,
     honors per-index `exclude-newer-package`, deduplicates aliased OSV records in
-    `uv audit`, and drops Python 3.9/3.10 Docker images.
-  - **0.13.10 (2026-11-24)**: addresses **GHSA-vjvj-3m3f-fgmm** and
-    **GHSA-hq85-5cpj-mr62** (updates bundled root certificates via `webpki-root-certs`
-    1.0.12 to remove the compromised emSign root CA), validates that dependency
-    requirements in `uv.lock` match locked versions, explains *why* `uv.lock` needs
-    updating when `--locked` rejects it, reports missing lockfile entries, and rejects
-    wheels whose ZIP data descriptor and central directory disagree on compressed size.
+    `uv audit`, fixes **GHSA-hq85-5cpj-mr62** in **0.13.4** (removes the compromised
+    `emSign ECC Root CA - G3` certificate via `webpki-root-certs 1.0.10`), and drops
+    Python 3.9/3.10 Docker images.
+  - **0.13.10 (2026-11-24)**: addresses **GHSA-vjvj-3m3f-fgmm**, updates
+    `webpki-root-certs` to `1.0.12` (removing additional eMudhra C1/C3 certs), validates
+    that dependency requirements in `uv.lock` match locked versions, explains *why*
+    `uv.lock` needs updating when `--locked` rejects it, reports missing lockfile
+    entries, and rejects wheels whose ZIP data descriptor and central directory disagree
+    on compressed size.
 - **0.13.11–0.13.15 (Dec 2026, deferred inside 14-day cool-off)**:
   - **0.13.13**: improved `exclude-newer-package` lockfile reuse and tighter cutoff
     validation; prevented registries from requesting Sigstore signing credentials during

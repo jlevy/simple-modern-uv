@@ -30,7 +30,7 @@ valid.
 
 | Component | Prior declaration | Frozen decision | Published (UTC) | Source and rationale |
 | --- | --- | --- | --- | --- |
-| uv | 0.12.0 | **Update to [0.13.10](https://github.com/astral-sh/uv/releases/tag/0.13.10)** | 2026-11-24 | Newest eligible Astral release; addresses GHSA-vjvj-3m3f-fgmm and GHSA-hq85-5cpj-mr62 (emSign CA removal via `webpki-root-certs 1.0.12`), defaults to Python 3.15, validates locked requirements, and explains `--locked` mismatches (`required-version = ">=0.13.10,<0.14"`) |
+| uv | 0.12.0 | **Update to [0.13.10](https://github.com/astral-sh/uv/releases/tag/0.13.10)** | 2026-11-24 | Newest eligible Astral release; addresses GHSA-vjvj-3m3f-fgmm (0.13.10) and GHSA-hq85-5cpj-mr62 (fixed in 0.13.4 via `webpki-root-certs 1.0.10`, updated to `1.0.12` in 0.13.10 for eMudhra C1/C3 certs), defaults to Python 3.15, validates locked requirements, and explains `--locked` mismatches (`required-version = ">=0.13.10,<0.14"`) |
 | Copier | 9.17.0 | **Update to [9.19.1](https://github.com/copier-org/copier/releases/tag/v9.19.1)** | 2026-10-13 | Latest release; Windows SCP trust-check fix, Git <2.43.1 compatibility, and multi-pattern excludes |
 | Flowmark | 0.3.2 | **Update to [0.4.0](https://github.com/jlevy/flowmark-rs/releases/tag/v0.4.0)** | 2026-09-04 | Latest canonical first-party release (also clears 14-day cutoff); source-exact Markdown preservation |
 | pytest | >=9.1.1 | **Raise to [>=9.2.0](https://github.com/pytest-dev/pytest/releases/tag/9.2.0)** | 2026-10-27 | Latest release; stricter `-c` and plugin-import exit codes; `tmp_path_retention_policy = "failed"` preserved |
@@ -153,7 +153,7 @@ Local and CI verification across Stack #40 confirmed:
 1. `make check` passed: `flowmark-rs@0.4.0` (including conditional `*.md*.jinja`),
    `ruff@0.17.6` lint (`E,F,W,I,B,UP`) and format on `.github/scripts/`,
    `basedpyright==1.40.2` via `-p .github/scripts/pyrightconfig.json` analyzing all 4
-   source files (`Total files checked: 4`, 0 errors, 0 warnings), 46/46 positive and
+   source files (`Total files checked: 4`, 0 errors, 0 warnings), 51/51 positive and
    negative unit tests in `.github/scripts/test_ci_scripts.py`, `check_workflows.py`
    across `repo-ci`, `generated-ci`, `generated-publish`, and `parity`, and
    `check_skill_links.py`.

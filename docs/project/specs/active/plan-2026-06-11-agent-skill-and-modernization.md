@@ -419,7 +419,7 @@ release pipeline (`cache-mode: none`, `queue: max`, `environment: pypi`, locked 
 wheel and `console_scripts` smoke test, `artifact-ids` and SHA-256 verification, and
 `UV_NO_CONFIG: "1"` on checkout-free `publish`), explicit Hatch sdist allowlist,
 verify-only `make check`, tightened `E402` and BasedPyright ignore-comment defaults
-(`"error"`), tested Python CI gate scripts (46 unit tests, BasedPyright over all 4
+(`"error"`), tested Python CI gate scripts (51 unit tests, BasedPyright over all 4
 files), `publish-preflight`, and direct multi-release `update-path` tests (`v0.5.0`,
 `v0.4.0`, `v0.2.20` with `--conflict rej` and inline conflict-marker checks).
 See the
