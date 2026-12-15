@@ -21,10 +21,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Pinned tool versions used to exercise the template. Keep the uv version in
-  # sync with template/.github/workflows/ci.yml when updating.
+  # Pinned tool versions used to exercise the template. Keep UV_VERSION and
+  # UV_CHECKSUM in sync with template/.github/workflows/ci.yml and publish.yml
+  # (enforced by check_workflows.py parity).
   UV_VERSION: "0.13.10"
   UV_CHECKSUM: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+  UV_EXCLUDE_NEWER: "14 days"
   COPIER_SPEC: "copier@9.19.1"
   PYYAML_SPEC: "pyyaml==6.0.4"
 
@@ -48,7 +50,7 @@ jobs:
 
   ci-scripts-test:
     runs-on: ubuntu-latest
-    # Provisional bound: ruff + unittest negative probes finish in <30s cold.
+    # Provisional bound: ruff + basedpyright + unittest negative probes finish in <45s cold.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,7 +63,7 @@ jobs:
           require-checksums: true
           enable-cache: false
           python-version: "3.12"
-      - name: Test and lint CI gate scripts
+      - name: Test, lint, and type-check CI gate scripts
         run: make test-scripts
 
   render-test:
@@ -95,10 +97,6 @@ jobs:
     runs-on: ubuntu-latest
     # Provisional bound: cold-path render, sync, lint, pytest, and build run ~1-2 min.
     timeout-minutes: 15
-    env:
-      # Supply-chain cool-off for template dependency resolution, matching the
-      # template's own CI and the Makefile default (see updating.md).
-      UV_EXCLUDE_NEWER: "14 days"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,14 +107,16 @@ jobs:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
           require-checksums: true
-          enable-cache: true
-          # setup-uv defaults to retaining wheels since v9 to reduce PyPI load. Keep
-          # that tradeoff explicit so a future action default cannot change it.
-          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          prune-cache: false
+          # Cold render legs complete in ~15s; keep caching disabled so matrix legs
+          # sharing a Python minor never race on identical cache keys or miss
+          # template/pyproject.toml.jinja updates.
+          enable-cache: false
           python-version: ${{ matrix.python_version }}
 
       - name: Render template (${{ matrix.variant }})
+        env:
+          LICENSE_ARG: ${{ matrix.license_arg }}
+          PUBLISH_ARG: ${{ matrix.publish_arg }}
         run: |
           args=(
             --defaults
@@ -127,40 +127,53 @@ jobs:
             --data package_author_email=test@example.com
             --data package_github_org=testorg
           )
-          if [ -n "${{ matrix.license_arg }}" ]; then
-            args+=(--data "package_license=${{ matrix.license_arg }}")
+          if [ -n "$LICENSE_ARG" ]; then
+            args+=(--data "package_license=$LICENSE_ARG")
           fi
-          if [ -n "${{ matrix.publish_arg }}" ]; then
-            args+=(--data "publish_to_pypi=${{ matrix.publish_arg }}")
+          if [ -n "$PUBLISH_ARG" ]; then
+            args+=(--data "publish_to_pypi=$PUBLISH_ARG")
           fi
-          uvx "$COPIER_SPEC" copy "${args[@]}" "$GITHUB_WORKSPACE" /tmp/render
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            "${args[@]}" "$GITHUB_WORKSPACE" /tmp/render
 
       - name: Inspect rendered files, workflows, and docs
+        env:
+          LICENSE_ARG: ${{ matrix.license_arg }}
+          EXPECT_PUBLISH: ${{ matrix.expect_publish }}
+          EXPECT_LICENSE: ${{ matrix.expect_license }}
         run: |
           cd /tmp/render
-          uv run --no-project --with "$PYYAML_SPEC" python \
+          uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
             "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
             generated-ci .github/workflows/ci.yml
 
-          if [ "${{ matrix.expect_publish }}" = "true" ]; then
+          if [ "$EXPECT_PUBLISH" = "true" ]; then
             test -f .github/workflows/publish.yml
             test -f docs/publishing.md
             grep -q 'https://pypi.org/project/smoke-test/' docs/publishing.md
             grep -q 'Owner: `testorg`' docs/publishing.md
-            uv run --no-project --with "$PYYAML_SPEC" python \
+            uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
               "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
               generated-publish .github/workflows/publish.yml
+            uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
+              "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
+              parity "$GITHUB_WORKSPACE/.github/workflows/ci.yml" \
+              .github/workflows/ci.yml .github/workflows/publish.yml
             ! grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
           else
             test ! -e .github/workflows/publish.yml
             test ! -e docs/publishing.md
+            uv run --isolated --no-project --no-build --no-config --with "$PYYAML_SPEC" python \
+              "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
+              parity "$GITHUB_WORKSPACE/.github/workflows/ci.yml" \
+              .github/workflows/ci.yml
             grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
           fi
 
-          if [ "${{ matrix.license_arg }}" = "Proprietary" ]; then
+          if [ "$LICENSE_ARG" = "Proprietary" ]; then
             grep -q 'license = "LicenseRef-Proprietary"' pyproject.toml
             test -f LICENSE
-          elif [ "${{ matrix.expect_license }}" = "false" ]; then
+          elif [ "$EXPECT_LICENSE" = "false" ]; then
             test ! -e LICENSE
             ! grep -qE '^license = ' pyproject.toml
             grep -q "No license chosen yet" pyproject.toml
@@ -183,7 +196,7 @@ jobs:
             exit 1
           fi
           grep -q '@AGENTS.md' CLAUDE.md
-          uvx flowmark-rs@0.4.0 --auto --check .
+          uvx --isolated --no-build --no-config flowmark-rs@0.4.0 --auto --check .
 
       - name: Init git, install, and verify portable lockfile
         # Mirrors the next-steps the template prints: commit first, then sync, so
@@ -203,6 +216,8 @@ jobs:
           test "$V" != "0.0.0"
 
       - name: Lint, test, build from locked build group, and smoke-test wheel
+        env:
+          EXPECT_LICENSE: ${{ matrix.expect_license }}
         run: |
           cd /tmp/render
           unset UV_EXCLUDE_NEWER
@@ -216,41 +231,63 @@ jobs:
           # Exercise the exact build-job environment (build group only) so drift
           # between [build-system].requires and [dependency-groups].build fails CI.
           uv sync --locked --only-group build
-          uv build --no-build-isolation
-          ls dist/ | grep -q "smoke_test-0.1.0-py3-none-any.whl"
+          uv build --clear --no-build-isolation --offline
+          test -f dist/smoke_test-0.1.0-py3-none-any.whl
+          test -f dist/smoke_test-0.1.0.tar.gz
 
-          if [ "${{ matrix.expect_license }}" = "true" ]; then
+          if [ "$EXPECT_LICENSE" = "true" ]; then
             lic_flag="--expect-license"
           else
             lic_flag="--no-expect-license"
           fi
-          uv run --no-project python \
+          env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config python \
             "$GITHUB_WORKSPACE/.github/scripts/check_sdist.py" \
             "$lic_flag" dist/smoke_test-0.1.0.tar.gz
 
-          # Smoke-test the built wheel outside the source tree.
+          # Smoke-test both the Python module and the installed console script entry
+          # point outside the source tree.
           SMOKE_DIR=$(mktemp -d)
           trap 'rm -rf "$SMOKE_DIR"' EXIT
           (
             cd "$SMOKE_DIR"
-            uv run --isolated --no-project --with /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl \
+            env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config \
+              --with /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl \
               python -c "import importlib.metadata, smoke_test; assert importlib.metadata.version('smoke-test') == '0.1.0'; smoke_test.main()"
+            env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config \
+              --with /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl \
+              smoke-test
           )
 
   publish-preflight:
     # Strictly tighter than the generated `publish` job (which adds only
-    # `id-token: write`): proves that pinned setup-uv with require-checksums and
-    # same-run artifact hand-off work with zero GITHUB_TOKEN scopes and no cache.
+    # `id-token: write`): proves that pinned setup-uv with require-checksums,
+    # same-run artifact-ID hand-off, and `uv publish` config loading under
+    # `UV_NO_CONFIG=1` work with zero GITHUB_TOKEN scopes and no repository checkout.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
     cache-mode: none
+    env:
+      UV_NO_CONFIG: "1"
     steps:
-      - name: Create dummy artifact
+      - name: Create minimal probe wheel
         run: |
           mkdir -p dist-out
-          printf 'preflight\n' > dist-out/probe.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("dist-out/preflight_probe-0.1.0-py3-none-any.whl", "w") as zf:
+              zf.writestr(
+                  "preflight_probe-0.1.0.dist-info/METADATA",
+                  "Metadata-Version: 2.1\nName: preflight-probe\nVersion: 0.1.0\n",
+              )
+              zf.writestr(
+                  "preflight_probe-0.1.0.dist-info/WHEEL",
+                  "Wheel-Version: 1.0\nGenerator: preflight\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+              )
+              zf.writestr("preflight_probe-0.1.0.dist-info/RECORD", "")
+          PY
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: publish-preflight-probe
           path: dist-out/*
@@ -258,7 +295,7 @@ jobs:
           retention-days: 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: publish-preflight-probe
+          artifact-ids: ${{ steps.upload.outputs.artifact-id }}
           path: dist-in
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -266,10 +303,37 @@ jobs:
           checksum: ${{ env.UV_CHECKSUM }}
           require-checksums: true
           enable-cache: false
-      - name: Verify downloaded artifact and uv binary
+      - name: Verify downloaded wheel, uv binary, and checkout-free publish config
         run: |
-          test "$(cat dist-in/probe.txt)" = "preflight"
-          uv --version | grep -q "$UV_VERSION"
+          set -euo pipefail
+          test -f dist-in/preflight_probe-0.1.0-py3-none-any.whl
+          cmp -s dist-out/preflight_probe-0.1.0-py3-none-any.whl \
+            dist-in/preflight_probe-0.1.0-py3-none-any.whl
+          UV_OUT="$(uv --version)"
+          printf '%s\n' "$UV_OUT"
+          printf '%s\n' "$UV_OUT" | grep -Fq "uv $UV_VERSION"
+
+          # Exercise config loading in an empty checkout-free directory matching
+          # generated jobs.publish (`UV_NO_CONFIG=1`, no `UV_CONFIG_FILE`, no uv.toml).
+          EMPTY_DIR=$(mktemp -d)
+          trap 'rm -rf "$EMPTY_DIR"' EXIT
+          WHEEL_PATH="$PWD/dist-in/preflight_probe-0.1.0-py3-none-any.whl"
+          (
+            cd "$EMPTY_DIR"
+            uv publish --dry-run --trusted-publishing never \
+              --publish-url http://127.0.0.1:1/ "$WHEEL_PATH"
+
+            # Negative probe: a missing UV_CONFIG_FILE in a checkout-free job must
+            # fail closed (prevents regressions like workflow-level UV_CONFIG_FILE).
+            set +e
+            BAD_OUT=$(UV_CONFIG_FILE="$EMPTY_DIR/uv.toml" uv publish --dry-run \
+              --trusted-publishing never --publish-url http://127.0.0.1:1/ "$WHEEL_PATH" 2>&1)
+            BAD_RC=$?
+            set -e
+            printf '%s\n' "$BAD_OUT"
+            test "$BAD_RC" -ne 0
+            printf '%s\n' "$BAD_OUT" | grep -Fq "No such file or directory"
+          )
 
   update-path:
     # Answer-schema evolution gate: a project rendered from the previous release
@@ -282,8 +346,6 @@ jobs:
     runs-on: ubuntu-latest
     # Provisional bound: Copier renders + uv sync + lint + pytest run ~1-2 min.
     timeout-minutes: 15
-    env:
-      UV_EXCLUDE_NEWER: "14 days"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -298,16 +360,20 @@ jobs:
           python-version: "3.12"
 
       - name: Resolve base tag and render vanilla project
+        env:
+          FROM_REF: ${{ matrix.from_ref }}
         run: |
-          if [ "${{ matrix.from_ref }}" = "previous-release" ]; then
-            BASE_TAG=$(git describe --tags --abbrev=0 "$GITHUB_SHA")
+          if [ "$FROM_REF" = "previous-release" ]; then
+            BASE_TAG=$(git describe --tags --match 'v[0-9]*' --abbrev=0 "${GITHUB_SHA}^")
+            test "$(git rev-list -n 1 "$BASE_TAG")" != "$(git rev-parse "$GITHUB_SHA")"
           else
-            BASE_TAG="${{ matrix.from_ref }}"
+            BASE_TAG="$FROM_REF"
           fi
           echo "BASE_TAG=$BASE_TAG" >> "$GITHUB_ENV"
           echo "Updating directly from $BASE_TAG to $GITHUB_SHA"
 
-          uvx "$COPIER_SPEC" copy --defaults --vcs-ref="$BASE_TAG" \
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            --defaults --vcs-ref="$BASE_TAG" \
             --data package_name=smoke-test \
             --data package_module=smoke_test \
             --data "package_description=Render smoke test" \
@@ -323,11 +389,15 @@ jobs:
       - name: Direct update with defaults converges and passes checks
         run: |
           cd /tmp/old
-          uvx "$COPIER_SPEC" update --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
-          REJ=$(find . -name '*.rej' | wc -l)
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
+            --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
+          REJ=$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)
           test "$REJ" -eq 0
+          ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
+          git diff --check
 
-          uvx "$COPIER_SPEC" copy --defaults --vcs-ref="$GITHUB_SHA" \
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            --defaults --vcs-ref="$GITHUB_SHA" \
             --data package_name=smoke-test \
             --data "package_description=Render smoke test" \
             --data "package_author_name=Test Author" \
@@ -336,6 +406,7 @@ jobs:
             "$GITHUB_WORKSPACE" /tmp/fresh
           diff -r --exclude=.git --exclude=.copier-answers.yml /tmp/old /tmp/fresh
 
+          unset UV_EXCLUDE_NEWER
           export UV_CONFIG_FILE="$PWD/uv.toml"
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "Updated to candidate"
@@ -346,7 +417,8 @@ jobs:
       - name: Customized project preserves local edits and surfaces stricter lint defaults
         if: matrix.from_ref == 'previous-release'
         run: |
-          uvx "$COPIER_SPEC" copy --defaults --vcs-ref="$BASE_TAG" \
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            --defaults --vcs-ref="$BASE_TAG" \
             --data package_name=smoke-test \
             --data package_module=smoke_test \
             --data "package_description=Render smoke test" \
@@ -376,12 +448,16 @@ jobs:
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "Local customizations"
 
-          uvx "$COPIER_SPEC" update --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
-          REJ=$(find . -name '*.rej' | wc -l)
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
+            --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
+          REJ=$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)
           test "$REJ" -eq 0
+          ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
+          git diff --check
           test -f docs/architecture.md
           grep -q '^ignore-words-list = "mycustomword"$' pyproject.toml
 
+          unset UV_EXCLUDE_NEWER
           export UV_CONFIG_FILE="$PWD/uv.toml"
           uv sync --all-extras --all-groups
           set +e
@@ -411,7 +487,8 @@ jobs:
       - name: Update honors --data overrides for newer questions
         if: matrix.from_ref == 'previous-release'
         run: |
-          uvx "$COPIER_SPEC" copy --defaults --vcs-ref="$BASE_TAG" \
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
+            --defaults --vcs-ref="$BASE_TAG" \
             --data package_name=smoke-test \
             --data package_module=smoke_test \
             --data "package_description=Render smoke test" \
@@ -423,10 +500,16 @@ jobs:
           git init -q --initial-branch=main
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "old"
-          uvx "$COPIER_SPEC" update --defaults --skip-answered \
+          uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
+            --conflict rej --defaults --skip-answered \
             --vcs-ref="$GITHUB_SHA" --data publish_to_pypi=false
+          REJ=$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)
+          test "$REJ" -eq 0
+          ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
+          git diff --check
           test ! -e .github/workflows/publish.yml
           test ! -e docs/publishing.md
+          grep -q '^publish_to_pypi: false$' .copier-answers.yml
           grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
 
   skill-validate:
@@ -450,4 +533,4 @@ jobs:
           NPM_CONFIG_BEFORE: "2026-11-30T17:45:53Z"
         run: npx --yes skills-ref@0.1.5 validate skills/simple-modern-uv
       - name: Validate skill links and README installer selector
-        run: uv run --no-project python .github/scripts/check_skill_links.py .
+        run: uv run --isolated --no-project --no-build --no-config python .github/scripts/check_skill_links.py .

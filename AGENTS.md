@@ -61,7 +61,8 @@ Recorded 2026-12-14.
 ## Build and Test
 
 This is a [Copier](https://copier.readthedocs.io) template repo, not an installable
-Python package itself (the root `pyproject.toml` holds only Ruff settings).
+Python package itself (the root `pyproject.toml` holds Ruff settings and
+`.github/scripts/pyrightconfig.json` holds BasedPyright settings for repo CI scripts).
 Validation means running the local quality gate, rendering the template, and exercising
 the render:
 
@@ -85,8 +86,7 @@ git add .
 git -c user.name=Smoke -c user.email=smoke@example.com \
   commit -m "Initial commit"
 make install
-make lint-check
-make test
+make check
 ```
 
 ## Architecture Overview
