@@ -20,12 +20,6 @@ concurrency:
 # Release workflows never restore or save GitHub Actions caches.
 cache-mode: none
 
-env:
-  # Use only the checked-in uv.toml so ambient runner configuration cannot alter
-  # dependency selection or override the project's exclude-newer cool-off. See the
-  # Supply Chain Hardening section in docs/development.md.
-  UV_CONFIG_FILE: ${{ github.workspace }}/uv.toml
-
 jobs:
   validate:
     # A release tag can point at a commit that never went through PR CI, so run
@@ -34,6 +28,11 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    env:
+      # Use only the checked-in uv.toml so ambient runner configuration cannot alter
+      # dependency selection or override the project's exclude-newer cool-off. See the
+      # Supply Chain Hardening section in docs/development.md.
+      UV_CONFIG_FILE: ${{ github.workspace }}/uv.toml
     steps:
       - name: Checkout (official GitHub action)
         # Pinned to a full commit SHA (see supply-chain notes in
@@ -64,20 +63,27 @@ jobs:
         run: uv sync --locked --all-extras --all-groups
 
       - name: Run linting
-        run: uv run python devtools/lint.py --check
+        run: uv run --locked python devtools/lint.py --check
 
       - name: Run tests
-        run: uv run pytest
+        run: uv run --locked pytest
 
   build:
     # Build once from the locked `build` dependency group without publication
-    # credentials, smoke-test the built wheel outside the source checkout, and
-    # pass the exact bytes forward to `publish`.
+    # credentials, verify release identity and pre-release consistency, record
+    # dist/ checksums before running any package code, smoke-test the wheel with
+    # locked runtime dependencies outside the source checkout, and pass the exact
+    # bytes and SHA-256 manifest forward to `publish`.
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    env:
+      UV_CONFIG_FILE: ${{ github.workspace }}/uv.toml
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      dist-sha256: ${{ steps.verify.outputs.dist-sha256 }}
     steps:
       - name: Checkout (official GitHub action)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,42 +109,185 @@ jobs:
         run: uv sync --locked --only-group build
 
       - name: Build package
-        run: uv build --no-build-isolation
-
-      - name: Smoke-test built wheel from an empty environment
-        # Install the built wheel outside the source tree so packaging metadata
-        # and top-level imports are verified on the shipped artifact itself.
         run: |
-          WHEEL=$(find "$GITHUB_WORKSPACE/dist" -maxdepth 1 -name '*.whl' | head -n 1)
-          test -n "$WHEEL"
-          SMOKE_DIR=$(mktemp -d)
-          trap 'rm -rf "$SMOKE_DIR"' EXIT
-          cd "$SMOKE_DIR"
-          uv run --isolated --no-project --with "$WHEEL" python -c '
-          import email.parser, importlib, importlib.metadata, pathlib, sys, zipfile
-          wheel = pathlib.Path(sys.argv[1])
+          uv build --clear --no-build-isolation --offline
+          # uv creates dist/.gitignore; remove it so dist/ holds strictly the wheel and sdist.
+          rm -f dist/.gitignore
+
+      - name: Verify release identity and record distribution checksums
+        id: verify
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          .venv/bin/python - <<'PY'
+          import email.parser
+          import os
+          import pathlib
+          import tarfile
+          import zipfile
+          from packaging.utils import canonicalize_name
+          from packaging.version import Version
+
+          dist_dir = pathlib.Path("dist")
+          files = sorted(dist_dir.iterdir())
+          wheels = [p for p in files if p.is_file() and p.name.endswith(".whl")]
+          sdists = [p for p in files if p.is_file() and p.name.endswith(".tar.gz")]
+          assert len(files) == 2 and len(wheels) == 1 and len(sdists) == 1, (
+              f"expected exactly 1 wheel and 1 sdist in dist/, got {[p.name for p in files]}"
+          )
+          wheel, sdist = wheels[0], sdists[0]
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          raw_tag = tag[1:] if tag.startswith("v") else tag
+          expected = Version(raw_tag)
+          assert expected.local is None, f"release tag must not contain a local version: {tag!r}"
+
+          prerelease_raw = os.environ["RELEASE_PRERELEASE"].strip().lower()
+          assert prerelease_raw in ("true", "false"), (
+              f"unexpected RELEASE_PRERELEASE value: {prerelease_raw!r}"
+          )
+          is_prerelease = prerelease_raw == "true"
+          assert is_prerelease == expected.is_prerelease, (
+              f"GitHub Release prerelease={is_prerelease} disagrees with PEP 440 version "
+              f"{expected} (is_prerelease={expected.is_prerelease}) from tag {tag!r}"
+          )
+
           with zipfile.ZipFile(wheel) as zf:
               meta_files = [p for p in zf.namelist() if p.endswith(".dist-info/METADATA")]
+              assert len(meta_files) == 1, f"expected 1 METADATA in wheel, got {meta_files}"
+              wheel_meta = email.parser.Parser().parsestr(zf.read(meta_files[0]).decode("utf-8"))
+
+          with tarfile.open(sdist, "r:gz") as tf:
+              pkg_infos = [
+                  m
+                  for m in tf.getmembers()
+                  if m.isfile()
+                  and len(pathlib.PurePosixPath(m.name).parts) == 2
+                  and pathlib.PurePosixPath(m.name).parts[1] == "PKG-INFO"
+              ]
+              assert len(pkg_infos) == 1, (
+                  f"expected 1 root PKG-INFO in sdist, got {[m.name for m in pkg_infos]}"
+              )
+              extracted = tf.extractfile(pkg_infos[0])
+              assert extracted is not None
+              sdist_meta = email.parser.Parser().parsestr(extracted.read().decode("utf-8"))
+
+          wheel_ver = wheel_meta["Version"]
+          sdist_ver = sdist_meta["Version"]
+          assert wheel_ver and Version(wheel_ver) == expected and wheel_ver == str(expected), (
+              f"wheel version {wheel_ver!r} does not match release tag {tag!r} ({expected})"
+          )
+          assert sdist_ver and Version(sdist_ver) == expected and sdist_ver == str(expected), (
+              f"sdist version {sdist_ver!r} does not match release tag {tag!r} ({expected})"
+          )
+          assert canonicalize_name(wheel_meta["Name"]) == canonicalize_name(sdist_meta["Name"]), (
+              f"wheel Name {wheel_meta['Name']!r} != sdist Name {sdist_meta['Name']!r}"
+          )
+          print(
+              f"verified release identity: {wheel_meta['Name']}=={expected} "
+              f"(tag={tag}, prerelease={is_prerelease})"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"expected-version={expected}\n")
+          PY
+          LC_ALL=C sha256sum dist/* > "$RUNNER_TEMP/dist.sha256"
+          cat "$RUNNER_TEMP/dist.sha256"
+          printf 'dist-sha256=%s\n' "$(base64 < "$RUNNER_TEMP/dist.sha256" | tr -d '\n')" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke-test built wheel in an isolated locked environment
+        # Install only locked, hash-verified runtime dependencies plus the built
+        # wheel outside the source checkout, then verify dist/ was not modified.
+        env:
+          EXPECTED_VERSION: ${{ steps.verify.outputs.expected-version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          WHEEL="${wheels[0]}"
+          SMOKE_VENV="$RUNNER_TEMP/smoke-venv"
+          REQS_FILE="$RUNNER_TEMP/reqs.txt"
+          rm -rf "$SMOKE_VENV" "$REQS_FILE"
+          uv export --locked --no-default-groups --no-emit-project --output-file "$REQS_FILE"
+          uv venv "$SMOKE_VENV"
+          if grep -qvE '^[[:space:]]*(#|$)' "$REQS_FILE"; then
+            uv pip install --python "$SMOKE_VENV/bin/python" --require-hashes --no-deps -r "$REQS_FILE"
+          fi
+          uv pip install --python "$SMOKE_VENV/bin/python" --no-deps "$WHEEL"
+          (
+            cd "$RUNNER_TEMP"
+            "$SMOKE_VENV/bin/python" - "$WHEEL" "$EXPECTED_VERSION" <<'PY'
+          import email.parser
+          import importlib
+          import importlib.metadata
+          import pathlib
+          import sys
+          import zipfile
+
+          wheel = pathlib.Path(sys.argv[1])
+          expected_version = sys.argv[2]
+          venv_root = pathlib.Path(sys.prefix).resolve()
+          bin_dir = pathlib.Path(sys.executable).parent.resolve()
+
+          with zipfile.ZipFile(wheel) as zf:
+              names = zf.namelist()
+              meta_files = [p for p in names if p.endswith(".dist-info/METADATA")]
               assert len(meta_files) == 1, f"expected 1 METADATA file, got {meta_files}"
-              meta = email.parser.Parser().parsestr(zf.read(meta_files[0]).decode())
+              meta = email.parser.Parser().parsestr(zf.read(meta_files[0]).decode("utf-8"))
               dist_name = meta["Name"]
-              top_modules = sorted({
-                  p.split("/")[0]
-                  for p in zf.namelist()
-                  if "/" in p and not p.split("/")[0].endswith((".dist-info", ".data"))
-              })
-          version = importlib.metadata.version(dist_name)
-          assert version and version != "0.0.0", f"unexpected version: {version}"
-          assert top_modules, "wheel contains no importable package"
+              top_level_files = [p for p in names if p.endswith(".dist-info/top_level.txt")]
+              if top_level_files:
+                  top_modules = sorted(
+                      line.strip()
+                      for line in zf.read(top_level_files[0]).decode("utf-8").splitlines()
+                      if line.strip()
+                  )
+              else:
+                  pkg_dirs = {
+                      p.split("/")[0]
+                      for p in names
+                      if "/" in p and not p.split("/")[0].endswith((".dist-info", ".data"))
+                  }
+                  py_mods = {
+                      pathlib.PurePosixPath(p).stem
+                      for p in names
+                      if "/" not in p and p.endswith(".py")
+                  }
+                  top_modules = sorted(pkg_dirs | py_mods)
+
+          dist = importlib.metadata.distribution(dist_name)
+          assert dist.version == expected_version, (
+              f"installed version {dist.version!r} != expected {expected_version!r}"
+          )
+          assert top_modules, "wheel contains no importable package or module"
           for mod in top_modules:
               loaded = importlib.import_module(mod)
-              print(f"verified {mod} ({dist_name}=={version}) from {loaded.__file__}")
-          ' "$WHEEL"
+              loaded_paths = (
+                  [pathlib.Path(loaded.__file__)]
+                  if getattr(loaded, "__file__", None)
+                  else [pathlib.Path(p) for p in getattr(loaded, "__path__", ())]
+              )
+              assert loaded_paths and all(
+                  p.resolve().is_relative_to(venv_root) for p in loaded_paths
+              ), f"module {mod!r} loaded from outside smoke venv: {loaded_paths!r}"
+              print(f"verified {mod} ({dist_name}=={dist.version}) from {loaded_paths[0]}")
 
-      - name: Record distribution checksums
-        run: sha256sum dist/*
+          for ep in dist.entry_points:
+              if ep.group == "console_scripts":
+                  ep.load()
+                  wrapper = bin_dir / ep.name
+                  assert wrapper.is_file(), f"missing console_scripts wrapper: {wrapper}"
+                  print(f"verified console_script {ep.name} -> {ep.value}")
+          PY
+          )
+          files=(dist/*)
+          test "${#files[@]}" -eq 2
+          sha256sum -c "$RUNNER_TEMP/dist.sha256"
 
       - name: Upload built distributions
+        id: upload
         # Pinned to a full commit SHA. Keep 7 days so a transient publish failure
         # can be retried via "Re-run failed jobs" without rebuilding.
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -159,12 +308,32 @@ jobs:
     environment: pypi
     permissions:
       id-token: write # Mandatory for PyPI Trusted Publishing (OIDC).
+    env:
+      # No checkout exists in this job, so ignore any ambient runner uv config.
+      UV_NO_CONFIG: "1"
     steps:
       - name: Download built distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: dist
+
+      - name: Verify distribution checksums before upload
+        env:
+          EXPECTED_DIST_SHA256: ${{ needs.build.outputs.dist-sha256 }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          files=(dist/*)
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+          if [ "${#files[@]}" -ne 2 ] || [ "${#wheels[@]}" -ne 1 ] || [ "${#sdists[@]}" -ne 1 ]; then
+            echo "Expected exactly 1 wheel and 1 sdist in dist/, found ${#files[@]} file(s)" >&2
+            exit 1
+          fi
+          printf '%s' "$EXPECTED_DIST_SHA256" | base64 -d > "$RUNNER_TEMP/expected.sha256"
+          cat "$RUNNER_TEMP/expected.sha256"
+          sha256sum -c "$RUNNER_TEMP/expected.sha256"
 
       - name: Install uv (official Astral action)
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -173,9 +342,6 @@ jobs:
           checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
           require-checksums: true
           enable-cache: false
-
-      - name: Log distribution checksums before upload
-        run: sha256sum dist/*
 
       - name: Publish to PyPI
         run: uv publish --trusted-publishing always

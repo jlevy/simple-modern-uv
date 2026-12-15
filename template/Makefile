@@ -30,7 +30,10 @@ test:
 	uv run pytest
 
 # Verify-only handoff gate, matching CI (does not modify files).
-check: lint-check test
+check:
+	uv lock --check
+	uv run --locked python devtools/lint.py --check
+	uv run --locked pytest
 
 upgrade:
 	uv sync --upgrade --all-extras --all-groups

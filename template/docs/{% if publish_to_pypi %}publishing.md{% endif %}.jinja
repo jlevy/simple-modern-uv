@@ -126,6 +126,12 @@ Follow this checklist for each new release.
 
    - **Major** (`v0.6.0` → `v1.0.0`): breaking changes
 
+   - **Pre-release** (`v0.6.0rc1`, `v0.6.0a1`, `v0.6.0b1`): PEP 440 pre-release tags
+     publish to PyPI only when the GitHub Release is marked as a **Pre-release**
+     (`--prerelease`). Conversely, final versions such as `v0.6.0` must not be marked as
+     a pre-release; `publish.yml` checks that the built distribution versions match the
+     release tag and fails in `build` on any mismatch before uploading to PyPI.
+
 ### Create the Release
 
 6. **Review changes since the last release:**
@@ -159,11 +165,13 @@ Follow this checklist for each new release.
    ```
 
    Confirm the release appears at <https://pypi.org/project/{{ package_name }}/>. Then
-   smoke-test that the published package resolves and installs cleanly from PyPI. If
-   this project exposes a CLI:
+   smoke-test that the published package resolves and installs cleanly from PyPI
+   (exempting only the freshly published package so any 14-day cool-off stays active for
+   its third-party dependencies).
+   If this project exposes a CLI:
 
    ```shell
-   uvx --isolated {{ package_name }}==X.Y.Z --version
+   uvx --isolated --exclude-newer-package {{ package_name }}=false {{ package_name }}==X.Y.Z --version
    ```
 
 ## Recovery
@@ -177,8 +185,15 @@ Follow this checklist for each new release.
   reused. Yank the defective version in PyPI’s release management UI, note the issue in
   the GitHub Release notes, fix the defect on `main`, and cut a new patch release.
 
+- **Compromised workflow or repository credentials:** Revoke the Trusted Publisher in
+  [PyPI’s publishing settings](https://pypi.org/manage/account/publishing/), disable or
+  lock the `pypi` environment in GitHub repository settings, yank any affected PyPI
+  versions, and preserve the workflow logs and logged `sha256sum` digests to scope which
+  artifacts were affected.
+
 - **Optional PEP 740 attestations:** The workflow publishes with `uv publish` by default
-  and prints `sha256sum dist/*` in both `build` and `publish` logs for auditability.
+  and records and verifies `sha256sum dist/*` across `build` and `publish` (printing the
+  digests in both logs for auditability).
   If you want PyPI PEP 740 provenance attestations before native `uv publish`
   attestation generation stabilizes, switch the final upload step to the reviewed
   `pypa/gh-action-pypi-publish` pin commented inside `publish.yml`.

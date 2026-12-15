@@ -166,6 +166,9 @@ ignore = [
 # https://marketplace.visualstudio.com/items?itemName=detachhead.basedpyright
 # https://docs.basedpyright.com/latest/configuration/config-files/#sample-pyprojecttoml-file
 include = ["src", "tests", "devtools"]
+# Fail CI on bare `# pyright: ignore` comments (missing rule name) or obsolete ones:
+reportIgnoreCommentWithoutRule = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
 # By default BasedPyright is very strict, so you almost certainly want to disable
 # some of the rules.
 # A few typically noisy warnings are disabled below.

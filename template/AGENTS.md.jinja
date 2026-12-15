@@ -16,13 +16,13 @@ make install     # uv sync --all-extras --all-groups (install all deps into .ven
 make lint        # auto-format and lint: codespell, ruff check --fix, ruff format, basedpyright
 make lint-check  # check-only variant, matching CI (fails instead of fixing)
 make test        # uv run pytest
-make check       # verify-only handoff gate: make lint-check && make test
+make check       # verify-only handoff gate: locked lint-check and pytest
 make build       # locked, non-isolated uv build (wheel and sdist)
 ```
 
 Or call uv directly with the checked-in configuration:
 `UV_CONFIG_FILE="$PWD/uv.toml" uv run pytest tests/test_foo.py`,
-`UV_CONFIG_FILE="$PWD/uv.toml" uv add --exclude-newer "14 days" some-package`, or
+`UV_CONFIG_FILE="$PWD/uv.toml" uv add some-package`, or
 `UV_CONFIG_FILE="$PWD/uv.toml" uv run python -m {{ package_module }}`.
 
 ## Conventions

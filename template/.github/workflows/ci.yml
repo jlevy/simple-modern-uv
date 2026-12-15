@@ -66,7 +66,7 @@ jobs:
           enable-cache: true
           # Save cache entries only from default-branch pushes so PR runs restore
           # without evicting default-branch cache quota.
-          save-cache: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
+          save-cache: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
           # Retain downloaded wheels in the shared cache to reduce PyPI load.
           # This is setup-uv's default since v9, made explicit for future upgrades.
           prune-cache: false
@@ -89,7 +89,173 @@ jobs:
 
       - name: Run linting
         # Check-only mode so CI fails on unformatted code instead of fixing it.
-        run: uv run python devtools/lint.py --check
+        run: uv run --locked python devtools/lint.py --check
 
       - name: Run tests
-        run: uv run pytest
+        run: uv run --locked pytest
+
+  package:
+    # Exercise locked non-isolated packaging, the sdist allowlist, and an isolated
+    # wheel smoke-import on every PR so packaging regressions fail before release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (official GitHub action)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv (official Astral action)
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: true
+          enable-cache: false
+          python-version: "3.12"
+
+      - name: Set up Python (using uv)
+        run: uv python install
+
+      - name: Install locked build backend
+        run: uv sync --locked --only-group build
+
+      - name: Build package
+        run: |
+          uv build --clear --no-build-isolation --offline
+          # uv creates dist/.gitignore; remove it so dist/ holds strictly the wheel and sdist.
+          rm -f dist/.gitignore
+
+      - name: Verify distributions and smoke-test built wheel
+        run: |
+          set -euo pipefail
+          EXPECTED_VERSION=$(.venv/bin/python - <<'PY'
+          import email.parser
+          import pathlib
+          import tarfile
+          import zipfile
+          from packaging.utils import canonicalize_name
+
+          dist_dir = pathlib.Path("dist")
+          files = sorted(dist_dir.iterdir())
+          wheels = [p for p in files if p.is_file() and p.name.endswith(".whl")]
+          sdists = [p for p in files if p.is_file() and p.name.endswith(".tar.gz")]
+          assert len(files) == 2 and len(wheels) == 1 and len(sdists) == 1, (
+              f"expected exactly 1 wheel and 1 sdist in dist/, got {[p.name for p in files]}"
+          )
+          wheel, sdist = wheels[0], sdists[0]
+
+          with zipfile.ZipFile(wheel) as zf:
+              meta_files = [p for p in zf.namelist() if p.endswith(".dist-info/METADATA")]
+              assert len(meta_files) == 1, f"expected 1 METADATA in wheel, got {meta_files}"
+              wheel_meta = email.parser.Parser().parsestr(zf.read(meta_files[0]).decode("utf-8"))
+
+          with tarfile.open(sdist, "r:gz") as tf:
+              pkg_infos = [
+                  m
+                  for m in tf.getmembers()
+                  if m.isfile()
+                  and len(pathlib.PurePosixPath(m.name).parts) == 2
+                  and pathlib.PurePosixPath(m.name).parts[1] == "PKG-INFO"
+              ]
+              assert len(pkg_infos) == 1, (
+                  f"expected 1 root PKG-INFO in sdist, got {[m.name for m in pkg_infos]}"
+              )
+              extracted = tf.extractfile(pkg_infos[0])
+              assert extracted is not None
+              sdist_meta = email.parser.Parser().parsestr(extracted.read().decode("utf-8"))
+
+          wheel_ver = wheel_meta["Version"]
+          sdist_ver = sdist_meta["Version"]
+          assert wheel_ver and wheel_ver != "0.0.0", f"unexpected wheel version: {wheel_ver!r}"
+          assert wheel_ver == sdist_ver, (
+              f"wheel version {wheel_ver!r} != sdist version {sdist_ver!r}"
+          )
+          assert canonicalize_name(wheel_meta["Name"]) == canonicalize_name(sdist_meta["Name"]), (
+              f"wheel Name {wheel_meta['Name']!r} != sdist Name {sdist_meta['Name']!r}"
+          )
+          print(wheel_ver)
+          PY
+          )
+          shopt -s nullglob dotglob
+          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          WHEEL="${wheels[0]}"
+          SMOKE_VENV="$RUNNER_TEMP/smoke-venv"
+          REQS_FILE="$RUNNER_TEMP/reqs.txt"
+          rm -rf "$SMOKE_VENV" "$REQS_FILE"
+          uv export --locked --no-default-groups --no-emit-project --output-file "$REQS_FILE"
+          uv venv "$SMOKE_VENV"
+          if grep -qvE '^[[:space:]]*(#|$)' "$REQS_FILE"; then
+            uv pip install --python "$SMOKE_VENV/bin/python" --require-hashes --no-deps -r "$REQS_FILE"
+          fi
+          uv pip install --python "$SMOKE_VENV/bin/python" --no-deps "$WHEEL"
+          (
+            cd "$RUNNER_TEMP"
+            "$SMOKE_VENV/bin/python" - "$WHEEL" "$EXPECTED_VERSION" <<'PY'
+          import email.parser
+          import importlib
+          import importlib.metadata
+          import pathlib
+          import sys
+          import zipfile
+
+          wheel = pathlib.Path(sys.argv[1])
+          expected_version = sys.argv[2]
+          venv_root = pathlib.Path(sys.prefix).resolve()
+          bin_dir = pathlib.Path(sys.executable).parent.resolve()
+
+          with zipfile.ZipFile(wheel) as zf:
+              names = zf.namelist()
+              meta_files = [p for p in names if p.endswith(".dist-info/METADATA")]
+              assert len(meta_files) == 1, f"expected 1 METADATA file, got {meta_files}"
+              meta = email.parser.Parser().parsestr(zf.read(meta_files[0]).decode("utf-8"))
+              dist_name = meta["Name"]
+              top_level_files = [p for p in names if p.endswith(".dist-info/top_level.txt")]
+              if top_level_files:
+                  top_modules = sorted(
+                      line.strip()
+                      for line in zf.read(top_level_files[0]).decode("utf-8").splitlines()
+                      if line.strip()
+                  )
+              else:
+                  pkg_dirs = {
+                      p.split("/")[0]
+                      for p in names
+                      if "/" in p and not p.split("/")[0].endswith((".dist-info", ".data"))
+                  }
+                  py_mods = {
+                      pathlib.PurePosixPath(p).stem
+                      for p in names
+                      if "/" not in p and p.endswith(".py")
+                  }
+                  top_modules = sorted(pkg_dirs | py_mods)
+
+          dist = importlib.metadata.distribution(dist_name)
+          assert dist.version == expected_version, (
+              f"installed version {dist.version!r} != expected {expected_version!r}"
+          )
+          assert top_modules, "wheel contains no importable package or module"
+          for mod in top_modules:
+              loaded = importlib.import_module(mod)
+              loaded_paths = (
+                  [pathlib.Path(loaded.__file__)]
+                  if getattr(loaded, "__file__", None)
+                  else [pathlib.Path(p) for p in getattr(loaded, "__path__", ())]
+              )
+              assert loaded_paths and all(
+                  p.resolve().is_relative_to(venv_root) for p in loaded_paths
+              ), f"module {mod!r} loaded from outside smoke venv: {loaded_paths!r}"
+              print(f"verified {mod} ({dist_name}=={dist.version}) from {loaded_paths[0]}")
+
+          for ep in dist.entry_points:
+              if ep.group == "console_scripts":
+                  ep.load()
+                  wrapper = bin_dir / ep.name
+                  assert wrapper.is_file(), f"missing console_scripts wrapper: {wrapper}"
+                  print(f"verified console_script {ep.name} -> {ep.value}")
+          PY
+          )
