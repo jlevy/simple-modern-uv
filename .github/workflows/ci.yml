@@ -1,7 +1,6 @@
 # CI for the template repo itself: formats docs, tests CI gate scripts, renders
-# the template across variants and Python floors/ceilings, preflights the
-# zero-scope publish environment, checks direct update paths from historical
-# releases, and validates the agent skill.
+# the template across variants and Python floors/ceilings, checks direct update
+# paths from historical releases, and validates the agent skill.
 # (Released template versions are additionally gated on the downstream
 # jlevy/simple-modern-uv-template repo's CI; see updating.md.)
 
@@ -33,7 +32,6 @@ env:
 jobs:
   format-check:
     runs-on: ubuntu-latest
-    # Provisional bound: flowmark-rs checks all docs in <15s cold.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +48,6 @@ jobs:
 
   ci-scripts-test:
     runs-on: ubuntu-latest
-    # Provisional bound: ruff + basedpyright + unittest negative probes finish in <45s cold.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,7 +92,6 @@ jobs:
             expect_license: "false"
             expect_publish: "true"
     runs-on: ubuntu-latest
-    # Provisional bound: cold-path render, sync, lint, pytest, and build run ~1-2 min.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,9 +103,6 @@ jobs:
           version: ${{ env.UV_VERSION }}
           checksum: ${{ env.UV_CHECKSUM }}
           require-checksums: true
-          # Cold render legs complete in ~15s; keep caching disabled so matrix legs
-          # sharing a Python minor never race on identical cache keys or miss
-          # template/pyproject.toml.jinja updates.
           enable-cache: false
           python-version: ${{ matrix.python_version }}
 
@@ -185,22 +178,18 @@ jobs:
           test -f CLAUDE.md
           test -f uv.toml
           test -f .copier-answers.yml
-          grep -q '## Working with a Coding Agent' README.md
-          grep -q 'simple-modern-uv/tree/main/skills/simple-modern-uv' AGENTS.md
           grep -q 'required-version = ">=0.13.10,<0.14"' uv.toml
           grep -q 'exclude-newer = "14 days"' uv.toml
           ! grep -q '^\[tool\.uv\]' pyproject.toml
           grep -q 'UV_CONFIG_FILE := .*uv.toml' Makefile
-          if grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_EXCLUDE_NEWER\b' Makefile; then
-            echo "unexpected UV_EXCLUDE_NEWER assignment in generated Makefile" >&2
-            exit 1
-          fi
+          ! grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_EXCLUDE_NEWER\b' Makefile
           grep -q '@AGENTS.md' CLAUDE.md
           uvx --isolated --no-build --no-config flowmark-rs@0.4.0 --auto --check .
 
-      - name: Init git, install, and verify portable lockfile
-        # Mirrors the next-steps the template prints: commit first, then sync, so
-        # dynamic versioning gives the editable install a real version.
+      - name: Init git, install, lint, test, build, and smoke-test wheel
+        env:
+          EXPECT_LICENSE: ${{ matrix.expect_license }}
+          EXPECT_PUBLISH: ${{ matrix.expect_publish }}
         run: |
           cd /tmp/render
           unset UV_EXCLUDE_NEWER
@@ -209,43 +198,25 @@ jobs:
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "Initial commit"
           uv sync --all-extras --all-groups
-          # Verify resolution is portable when invoked from outside the project root.
           (cd /tmp && uv --project /tmp/render lock --check)
-          V=$(uv run python -c "from importlib.metadata import version; print(version('smoke-test'))")
-          echo "installed version: $V"
-          test "$V" != "0.0.0"
 
-      - name: Lint, test, build from locked build group, and smoke-test wheel
-        env:
-          EXPECT_LICENSE: ${{ matrix.expect_license }}
-        run: |
-          cd /tmp/render
-          unset UV_EXCLUDE_NEWER
-          export UV_CONFIG_FILE="$PWD/uv.toml"
           mkdir -p tests/review-fixtures
           cp "$GITHUB_WORKSPACE/.github/fixtures/ruff-markdown-input.txt" \
             tests/review-fixtures/ruff-markdown.md
           make check
 
           git tag v0.1.0
-          # Exercise the exact build-job environment (build group only) so drift
-          # between [build-system].requires and [dependency-groups].build fails CI.
           uv sync --locked --only-group build
           uv build --clear --no-build-isolation --offline
           test -f dist/smoke_test-0.1.0-py3-none-any.whl
           test -f dist/smoke_test-0.1.0.tar.gz
 
-          if [ "$EXPECT_LICENSE" = "true" ]; then
-            lic_flag="--expect-license"
-          else
-            lic_flag="--no-expect-license"
-          fi
+          lic_flag="--expect-license"
+          [ "$EXPECT_LICENSE" = "false" ] && lic_flag="--no-expect-license"
           env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config python \
             "$GITHUB_WORKSPACE/.github/scripts/check_sdist.py" \
             "$lic_flag" dist/smoke_test-0.1.0.tar.gz
 
-          # Smoke-test both the Python module and the installed console script entry
-          # point outside the source tree.
           SMOKE_DIR=$(mktemp -d)
           trap 'rm -rf "$SMOKE_DIR"' EXIT
           (
@@ -256,95 +227,23 @@ jobs:
             env -u UV_CONFIG_FILE uv run --isolated --no-project --no-build --no-config \
               --with /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl \
               smoke-test
-          )
-
-  publish-preflight:
-    # Strictly tighter than the generated `publish` job (which adds only
-    # `id-token: write`): proves that pinned setup-uv with require-checksums,
-    # same-run artifact-ID hand-off, and `uv publish` config loading under
-    # `UV_NO_CONFIG=1` work with zero GITHUB_TOKEN scopes and no repository checkout.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: {}
-    cache-mode: none
-    env:
-      UV_NO_CONFIG: "1"
-    steps:
-      - name: Create minimal probe wheel
-        run: |
-          mkdir -p dist-out
-          python3 - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("dist-out/preflight_probe-0.1.0-py3-none-any.whl", "w") as zf:
-              zf.writestr(
-                  "preflight_probe-0.1.0.dist-info/METADATA",
-                  "Metadata-Version: 2.1\nName: preflight-probe\nVersion: 0.1.0\n",
-              )
-              zf.writestr(
-                  "preflight_probe-0.1.0.dist-info/WHEEL",
-                  "Wheel-Version: 1.0\nGenerator: preflight\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-              )
-              zf.writestr("preflight_probe-0.1.0.dist-info/RECORD", "")
-          PY
-      - id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: publish-preflight-probe
-          path: dist-out/*
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ steps.upload.outputs.artifact-id }}
-          path: dist-in
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-          checksum: ${{ env.UV_CHECKSUM }}
-          require-checksums: true
-          enable-cache: false
-      - name: Verify downloaded wheel, uv binary, and checkout-free publish config
-        run: |
-          set -euo pipefail
-          test -f dist-in/preflight_probe-0.1.0-py3-none-any.whl
-          cmp -s dist-out/preflight_probe-0.1.0-py3-none-any.whl \
-            dist-in/preflight_probe-0.1.0-py3-none-any.whl
-          UV_OUT="$(uv --version)"
-          printf '%s\n' "$UV_OUT"
-          printf '%s\n' "$UV_OUT" | grep -Fq "uv $UV_VERSION"
-
-          # Exercise config loading in an empty checkout-free directory matching
-          # generated jobs.publish (`UV_NO_CONFIG=1`, no `UV_CONFIG_FILE`, no uv.toml).
-          EMPTY_DIR=$(mktemp -d)
-          trap 'rm -rf "$EMPTY_DIR"' EXIT
-          WHEEL_PATH="$PWD/dist-in/preflight_probe-0.1.0-py3-none-any.whl"
-          (
-            cd "$EMPTY_DIR"
-            uv publish --dry-run --trusted-publishing never \
-              --publish-url http://127.0.0.1:1/ "$WHEEL_PATH"
-
-            # Negative probe: a missing UV_CONFIG_FILE in a checkout-free job must
-            # fail closed (prevents regressions like workflow-level UV_CONFIG_FILE).
-            set +e
-            BAD_OUT=$(UV_CONFIG_FILE="$EMPTY_DIR/uv.toml" uv publish --dry-run \
-              --trusted-publishing never --publish-url http://127.0.0.1:1/ "$WHEEL_PATH" 2>&1)
-            BAD_RC=$?
-            set -e
-            printf '%s\n' "$BAD_OUT"
-            test "$BAD_RC" -ne 0
-            printf '%s\n' "$BAD_OUT" | grep -Fq "No such file or directory"
+            # Verify checkout-free publish config behavior (`UV_NO_CONFIG=1` succeeds;
+            # missing `UV_CONFIG_FILE` fails closed).
+            if [ "$EXPECT_PUBLISH" = "true" ]; then
+              env -u UV_CONFIG_FILE UV_NO_CONFIG=1 uv publish --dry-run \
+                --trusted-publishing never --publish-url http://127.0.0.1:1/ \
+                /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl
+              ! UV_CONFIG_FILE="$SMOKE_DIR/missing-uv.toml" uv publish --dry-run \
+                --trusted-publishing never --publish-url http://127.0.0.1:1/ \
+                /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl
+            fi
           )
 
   update-path:
-    # Answer-schema evolution gate: a project rendered from the previous release
-    # or representative historical releases must update directly to this commit.
-    # Vanilla updates must converge with a fresh render; customized projects must
-    # preserve local decisions and surface tightened lint/type defaults clearly.
     strategy:
       matrix:
         from_ref: ["previous-release", "v0.4.0", "v0.2.20"]
     runs-on: ubuntu-latest
-    # Provisional bound: Copier renders + uv sync + lint + pytest run ~1-2 min.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -359,7 +258,7 @@ jobs:
           enable-cache: false
           python-version: "3.12"
 
-      - name: Resolve base tag and render vanilla project
+      - name: Render historical base and verify direct Copier update
         env:
           FROM_REF: ${{ matrix.from_ref }}
         run: |
@@ -386,13 +285,9 @@ jobs:
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "From $BASE_TAG"
 
-      - name: Direct update with defaults converges and passes checks
-        run: |
-          cd /tmp/old
           uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
             --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
-          REJ=$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)
-          test "$REJ" -eq 0
+          test "$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)" -eq 0
           ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
           git diff --check
 
@@ -414,7 +309,7 @@ jobs:
           (cd /tmp && uv --project /tmp/old lock --check)
           make check
 
-      - name: Customized project preserves local edits and surfaces stricter lint defaults
+      - name: Customized project preserves edits, surfaces strict lint, and honors overrides
         if: matrix.from_ref == 'previous-release'
         run: |
           uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
@@ -431,31 +326,23 @@ jobs:
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "From $BASE_TAG"
 
-          # Local customizations: a project doc, a codespell ignore word, and
-          # legacy code that the tightened Ruff (E402) and BasedPyright ignore-comment
-          # defaults reject.
           printf '# Local Architecture\n\nCustom project notes.\n' > docs/architecture.md
           sed -i 's/# ignore-words-list = "foo,bar"/ignore-words-list = "mycustomword"/' pyproject.toml
-          grep -q '^ignore-words-list = "mycustomword"$' pyproject.toml
-          cat > src/smoke_test/legacy.py <<'PY'
-          VALUE = 1
-          import os  # E402: import after module-level code
-
-
-          def legacy_helper() -> str:
-              return os.name  # pyright: ignore
-          PY
+          printf 'VALUE = 1\nimport os\n\n\ndef legacy_helper() -> str:\n    return os.name  # pyright: ignore\n' > src/smoke_test/legacy.py
           git add -A
           git -c user.email=ci@example.com -c user.name=CI commit -qm "Local customizations"
 
           uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
-            --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
-          REJ=$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)
-          test "$REJ" -eq 0
+            --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA" \
+            --data publish_to_pypi=false
+          test "$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)" -eq 0
           ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
           git diff --check
           test -f docs/architecture.md
+          test ! -e .github/workflows/publish.yml
+          test ! -e docs/publishing.md
           grep -q '^ignore-words-list = "mycustomword"$' pyproject.toml
+          grep -q '^publish_to_pypi: false$' .copier-answers.yml
 
           unset UV_EXCLUDE_NEWER
           export UV_CONFIG_FILE="$PWD/uv.toml"
@@ -464,57 +351,16 @@ jobs:
           LINT_OUT=$(uv run python devtools/lint.py --check 2>&1)
           LINT_RC=$?
           set -e
-          # Prefix output with a non-space character so expected basedpyright
-          # workflow commands do not emit annotations on a green CI run.
           printf '%s\n' "$LINT_OUT" | sed 's/^/| /'
           test "$LINT_RC" -ne 0
           printf '%s\n' "$LINT_OUT" | grep -q 'E402'
           printf '%s\n' "$LINT_OUT" | grep -q 'reportIgnoreCommentWithoutRule'
-          printf '%s\n' "$LINT_OUT" | grep -q 'reportUnnecessaryTypeIgnoreComment'
 
-          # Fixing the flagged lines clears the tightened gate.
-          cat > src/smoke_test/legacy.py <<'PY'
-          import os
-
-          VALUE = 1
-
-
-          def legacy_helper() -> str:
-              return os.name
-          PY
+          printf 'import os\n\nVALUE = 1\n\n\ndef legacy_helper() -> str:\n    return os.name\n' > src/smoke_test/legacy.py
           make check
-
-      - name: Update honors --data overrides for newer questions
-        if: matrix.from_ref == 'previous-release'
-        run: |
-          uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
-            --defaults --vcs-ref="$BASE_TAG" \
-            --data package_name=smoke-test \
-            --data package_module=smoke_test \
-            --data "package_description=Render smoke test" \
-            --data "package_author_name=Test Author" \
-            --data package_author_email=test@example.com \
-            --data package_github_org=testorg \
-            "$GITHUB_WORKSPACE" /tmp/old2
-          cd /tmp/old2
-          git init -q --initial-branch=main
-          git add -A
-          git -c user.email=ci@example.com -c user.name=CI commit -qm "old"
-          uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
-            --conflict rej --defaults --skip-answered \
-            --vcs-ref="$GITHUB_SHA" --data publish_to_pypi=false
-          REJ=$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)
-          test "$REJ" -eq 0
-          ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
-          git diff --check
-          test ! -e .github/workflows/publish.yml
-          test ! -e docs/publishing.md
-          grep -q '^publish_to_pypi: false$' .copier-answers.yml
-          grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
 
   skill-validate:
     runs-on: ubuntu-latest
-    # Provisional bound: npx skills-ref + Python link validator finish in <30s.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

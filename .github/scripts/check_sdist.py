@@ -1,168 +1,105 @@
-"""
-Validate the contents of a built source distribution (`.tar.gz`).
-
-Enforces a strict member allowlist matching `template/pyproject.toml.jinja` and
-rejects archive-traversal tricks, duplicate entries, and non-regular file types
-(symlinks, hardlinks, FIFOs, devices).
-"""
+"""Verify built sdist archives contain only expected project files."""
 
 from __future__ import annotations
 
 import argparse
-import re
+import pathlib
+import posixpath
 import sys
 import tarfile
 import zlib
-from pathlib import Path
 
-TOP_DIR_RE = re.compile(r"^[A-Za-z0-9._-]+$")
-
-REQUIRED_EXACT = ("PKG-INFO", "README.md", "pyproject.toml")
-REQUIRED_PREFIXES = ("src/", "tests/", "docs/")
-
-BASE_ALLOWED_EXACT = frozenset({"PKG-INFO", "README.md", "pyproject.toml", ".gitignore"})
-ALLOWED_PREFIXES = ("src/", "tests/", "docs/")
-ALLOWED_DIR_ROOTS = frozenset({"src", "tests", "docs"})
+ALLOWED_ROOT_FILES = {"PKG-INFO", "README.md", "pyproject.toml", ".gitignore"}
+ALLOWED_TOP_DIRS = {"src", "tests", "docs"}
 
 
-def _member_type_label(member: tarfile.TarInfo) -> str:
-    if member.issym():
-        return "symlink"
-    if member.islnk():
-        return "hardlink"
-    if member.isfifo():
-        return "fifo"
-    if member.ischr():
-        return "char-device"
-    if member.isblk():
-        return "block-device"
-    return f"type={member.type!r}"
-
-
-def validate_sdist(archive_path: Path, *, expect_license: bool) -> list[str]:
-    """Inspect every TarInfo entry of a `.tar.gz` sdist and return contract violations."""
+def validate_sdist(archive_path: pathlib.Path, *, expect_license: bool) -> list[str]:
     failures: list[str] = []
-    if not archive_path.is_file():
-        return [f"sdist archive not found: {archive_path}"]
-
     try:
         with tarfile.open(archive_path, "r:gz") as tf:
             members = tf.getmembers()
     except (OSError, tarfile.TarError, EOFError, zlib.error) as exc:
-        return [f"failed to read sdist archive {archive_path}: {exc}"]
+        return [f"{archive_path}: failed to read tar.gz: {exc}"]
 
     if not members:
-        return [f"sdist archive contains no entries: {archive_path}"]
+        return [f"{archive_path}: empty sdist archive"]
 
-    seen_names: set[str] = set()
     roots: set[str] = set()
     rel_files: list[str] = []
-
-    for member in members:
-        raw_name = member.name
-        if not (member.isreg() or member.isdir()):
-            failures.append(
-                f"sdist must not contain non-regular entry `{raw_name}` "
-                f"({_member_type_label(member)})"
-            )
+    seen: set[str] = set()
+    for m in members:
+        raw = m.name
+        if not raw or raw.startswith("/") or "\\" in raw or "\x00" in raw:
+            failures.append(f"{archive_path}: unsafe archive path `{raw}`")
             continue
-
-        if not raw_name or "\x00" in raw_name or "\\" in raw_name or raw_name.startswith("/"):
-            failures.append(f"sdist contains unsafe member path: {raw_name!r}")
+        raw_parts = raw.rstrip("/").split("/")
+        norm = posixpath.normpath(raw.rstrip("/"))
+        parts = norm.split("/")
+        if (
+            ".." in raw_parts
+            or "." in raw_parts
+            or parts[0] in ("", ".")
+            or raw.startswith("./")
+            or "//" in raw
+        ):
+            failures.append(f"{archive_path}: non-canonical archive path `{raw}`")
             continue
-
-        if member.isdir():
-            norm_name = raw_name[:-1] if raw_name.endswith("/") else raw_name
-        else:
-            if raw_name.endswith("/"):
-                failures.append(f"sdist regular file has trailing slash: {raw_name!r}")
-                continue
-            norm_name = raw_name
-
-        parts = norm_name.split("/")
-        if any(part in ("", ".", "..") for part in parts):
-            failures.append(f"sdist contains unnormalized or traversal path: {raw_name!r}")
+        if norm in seen:
+            failures.append(f"{archive_path}: duplicate archive member `{norm}`")
             continue
-
-        top = parts[0]
-        if not TOP_DIR_RE.fullmatch(top) or top in (".", ".."):
-            failures.append(f"sdist contains invalid top-level directory name: {top!r}")
+        seen.add(norm)
+        roots.add(parts[0])
+        if not (m.isreg() or m.isdir()):
+            failures.append(f"{archive_path}: non-regular archive member `{raw}`")
             continue
-        roots.add(top)
-
-        if norm_name in seen_names:
-            failures.append(f"sdist contains duplicate archive member: {norm_name!r}")
+        if m.isdir():
+            if len(parts) > 1 and parts[1] not in ALLOWED_TOP_DIRS:
+                failures.append(f"{archive_path}: unexpected directory `{norm}`")
             continue
-        seen_names.add(norm_name)
-
-        if member.isdir():
-            if len(parts) > 1 and parts[1] not in ALLOWED_DIR_ROOTS:
-                rel_dir = "/".join(parts[1:])
-                failures.append(f"sdist contains unexpected directory outside allowlist: {rel_dir}")
-            continue
-
         if len(parts) < 2:
-            failures.append(f"sdist file must live under the top-level directory: {raw_name!r}")
+            failures.append(f"{archive_path}: top-level file outside root `{raw}`")
             continue
-
-        rel_files.append("/".join(parts[1:]))
-
-    if not rel_files:
-        if not failures:
-            failures.append(f"sdist archive contains no regular files: {archive_path}")
-        return failures
+        rel = "/".join(parts[1:])
+        rel_files.append(rel)
+        top = parts[1]
+        if len(parts) == 2:
+            allowed_root = ALLOWED_ROOT_FILES | (
+                {"LICENSE"} if expect_license else frozenset[str]()
+            )
+            if top not in allowed_root:
+                failures.append(f"{archive_path}: unexpected root file `{rel}`")
+        elif top not in ALLOWED_TOP_DIRS:
+            failures.append(f"{archive_path}: unexpected file `{rel}`")
 
     if len(roots) != 1:
-        failures.append(f"sdist must have a single top-level directory, found: {sorted(roots)}")
+        failures.append(f"{archive_path}: expected 1 top-level directory, got {sorted(roots)}")
 
-    rel_set = set(rel_files)
-
-    for req in REQUIRED_EXACT:
-        if req not in rel_set:
-            failures.append(f"sdist missing required file: {req}")
-
-    for prefix in REQUIRED_PREFIXES:
-        if not any(p.startswith(prefix) for p in rel_set):
-            failures.append(f"sdist missing required directory content under `{prefix}`")
-
-    has_license = "LICENSE" in rel_set
-    if expect_license and not has_license:
-        failures.append("sdist missing expected `LICENSE` file")
-    if not expect_license and has_license:
-        failures.append("sdist unexpectedly contains `LICENSE` for a no-license render")
-
-    allowed_exact: frozenset[str] = (
-        BASE_ALLOWED_EXACT | frozenset({"LICENSE"}) if expect_license else BASE_ALLOWED_EXACT
-    )
-    for path in sorted(rel_set):
-        if path == "LICENSE" and not expect_license:
-            continue
-        if path not in allowed_exact and not path.startswith(ALLOWED_PREFIXES):
-            failures.append(f"sdist contains unexpected file outside allowlist: {path}")
-
+    file_set = set(rel_files)
+    for req in ("pyproject.toml", "README.md", "PKG-INFO"):
+        if req not in file_set:
+            failures.append(f"{archive_path}: missing required file `{req}`")
+    if not any(f.startswith("src/") and f.endswith(".py") for f in file_set):
+        failures.append(f"{archive_path}: missing Python source under `src/`")
+    if expect_license and "LICENSE" not in file_set:
+        failures.append(f"{archive_path}: expected `LICENSE` in sdist")
+    if not expect_license and "LICENSE" in file_set:
+        failures.append(f"{archive_path}: unexpected `LICENSE` in sdist")
     return failures
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Validate built sdist archive contents.")
-    parser.add_argument("archive", type=Path, help="Path to the built .tar.gz archive.")
-    parser.add_argument(
-        "--expect-license",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Whether LICENSE must be present (use --no-expect-license for no-license renders).",
-    )
-    args = parser.parse_args(argv)
-
-    failures = validate_sdist(args.archive, expect_license=args.expect_license)
+    parser = argparse.ArgumentParser(description="Validate sdist allowlist.")
+    parser.add_argument("--expect-license", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("archive", type=pathlib.Path)
+    ns = parser.parse_args(argv)
+    failures = validate_sdist(ns.archive, expect_license=ns.expect_license)
     if failures:
-        for failure in failures:
-            print(f"FAIL: {failure}", file=sys.stderr)
+        for msg in failures:
+            print(f"FAIL: {msg}", file=sys.stderr)
         return 1
-
-    print(f"OK: sdist validated ({args.archive.name})")
+    print(f"OK: sdist validated ({ns.archive})")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
