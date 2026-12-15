@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shlex
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,7 +26,7 @@ ENV_EXPR_RE = re.compile(r"^\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$")
 IMAGE_DIGEST_RE = re.compile(r"^[^\s@]+@sha256:[0-9a-f]{64}$")
 GHA_EXPR_RE = re.compile(r"\$\{\{.*?\}\}", re.DOTALL)
 HEREDOC_START_RE = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
-UV_PUBLISH_CMD_RE = re.compile(r"\buv\b(?:\s+--?[A-Za-z0-9_-]+(?:\s+\S+)?)*\s+publish\b")
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 ALWAYS_IF_RE = re.compile(r"\balways\s*\(\s*\)", re.IGNORECASE)
 FALSE_IF_RE = re.compile(r"^(?:\$\{\{\s*)?false(?:\s*\}\})?$", re.IGNORECASE)
 
@@ -51,10 +52,119 @@ CACHE_ACTION_PREFIX = "actions/cache"
 CROSS_RUN_ARTIFACT_INPUTS = ("repository", "run-id", "github-token")
 FORBIDDEN_SUPPLY_CHAIN_ENV_VARS = frozenset(
     {
+        "UV_INDEX",
         "UV_INDEX_URL",
         "UV_EXTRA_INDEX_URL",
         "UV_DEFAULT_INDEX",
-        "UV_ALLOW_INSECURE_HOST",
+        "UV_FIND_LINKS",
+        "UV_INDEX_STRATEGY",
+        "UV_INSECURE_HOST",
+    }
+)
+FORBIDDEN_PUBLISH_ENV_VARS = frozenset(
+    {
+        "UV_PUBLISH_TOKEN",
+        "UV_PUBLISH_USERNAME",
+        "UV_PUBLISH_PASSWORD",
+        "UV_PUBLISH_URL",
+        "UV_PUBLISH_INDEX",
+    }
+)
+FORBIDDEN_PUBLISH_ENV_RE = re.compile(
+    r"\b(?:" + "|".join(sorted(FORBIDDEN_PUBLISH_ENV_VARS)) + r")\b"
+)
+
+SHELL_PREFIX_KEYWORDS = frozenset(
+    {"if", "then", "elif", "else", "do", "while", "until", "time", "!"}
+)
+UV_KNOWN_SUBCOMMANDS = frozenset(
+    {
+        "auth",
+        "run",
+        "init",
+        "add",
+        "remove",
+        "version",
+        "sync",
+        "lock",
+        "export",
+        "tree",
+        "format",
+        "check",
+        "audit",
+        "tool",
+        "python",
+        "pip",
+        "venv",
+        "build",
+        "publish",
+        "workspace",
+        "cache",
+        "self",
+        "help",
+    }
+)
+UV_GLOBAL_VALUE_FLAGS = frozenset(
+    {
+        "--cache-dir",
+        "--color",
+        "--allow-insecure-host",
+        "--directory",
+        "--project",
+        "--config-file",
+        "--python-preference",
+        "--python-fetch",
+        "--link-mode",
+        "--keyring-provider",
+        "--default-index",
+        "--index",
+        "--index-url",
+        "--extra-index-url",
+        "-i",
+    }
+)
+UV_GLOBAL_BOOL_FLAGS = frozenset(
+    {
+        "-n",
+        "--no-cache",
+        "-q",
+        "--quiet",
+        "-v",
+        "--verbose",
+        "--system-certs",
+        "--offline",
+        "--no-progress",
+        "--no-config",
+        "--managed-python",
+        "--no-managed-python",
+        "--no-python-downloads",
+        "-h",
+        "--help",
+        "-V",
+        "--version",
+    }
+)
+FORBIDDEN_UV_PUBLISH_LONG_FLAGS = frozenset(
+    {
+        "--token",
+        "--username",
+        "--password",
+        "--publish-url",
+        "--index",
+        "--allow-insecure-host",
+        "--config-file",
+        "--keyring-provider",
+    }
+)
+FORBIDDEN_UV_PUBLISH_SHORT_FLAGS = frozenset({"t", "u", "p"})
+UV_PUBLISH_BOOL_SHORT_FLAGS = frozenset({"n", "q", "v", "h"})
+UV_PUBLISH_VALUE_FLAGS = frozenset(
+    {
+        "--cache-dir",
+        "--color",
+        "--directory",
+        "--project",
+        "--check-url",
     }
 )
 
@@ -149,23 +259,273 @@ def _strip_inline_shell_comment(line: str) -> str:
     return line.rstrip()
 
 
+def _has_trailing_line_continuation(line: str) -> bool:
+    count = 0
+    for ch in reversed(line):
+        if ch == "\\":
+            count += 1
+        else:
+            break
+    return count % 2 == 1
+
+
 def _active_shell_lines(run_text: str) -> list[str]:
-    """Return non-empty active shell lines with `#` comments stripped (preserving heredocs)."""
+    """Return logical non-empty active shell lines with `#` comments stripped."""
     active: list[str] = []
     heredoc_delim: str | None = None
+    pending = ""
     for raw_line in run_text.splitlines():
         if heredoc_delim is not None:
             if raw_line.strip() == heredoc_delim:
                 heredoc_delim = None
             continue
-        cleaned = _strip_inline_shell_comment(raw_line).strip()
+        combined = f"{pending} {raw_line.lstrip()}" if pending else raw_line
+        stripped_combined = combined.strip()
+        cleaned = _strip_inline_shell_comment(combined).strip()
         if not cleaned:
+            pending = ""
             continue
+        if (
+            raw_line.endswith("\\")
+            and cleaned == stripped_combined
+            and _has_trailing_line_continuation(cleaned)
+        ):
+            pending = cleaned[:-1].rstrip()
+            continue
+        pending = ""
         active.append(cleaned)
         match = HEREDOC_START_RE.search(cleaned)
         if match:
             heredoc_delim = match.group(1)
+    if pending:
+        active.append(pending)
     return active
+
+
+def _split_shell_segments(line: str) -> list[str]:
+    """Split a shell line on unquoted command separators in linear O(n) time."""
+    segments: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    escaped = False
+    n = len(line)
+    for idx, ch in enumerate(line):
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            continue
+        if ch == "\\" and not in_single:
+            buf.append(ch)
+            escaped = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            buf.append(ch)
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            buf.append(ch)
+            continue
+        if not in_single and not in_double:
+            if ch in (";", "|", "(", ")", "`"):
+                seg = "".join(buf).strip()
+                if seg:
+                    segments.append(seg)
+                buf = []
+                continue
+            if ch == "&":
+                prev_ch = line[idx - 1] if idx > 0 else ""
+                next_ch = line[idx + 1] if idx + 1 < n else ""
+                if prev_ch not in (">", "<") and next_ch != ">":
+                    seg = "".join(buf).strip()
+                    if seg:
+                        segments.append(seg)
+                    buf = []
+                    continue
+        buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def _tokenize_shell_commands(line: str) -> list[list[str]]:
+    """Tokenize each simple shell command in `line` using `shlex` with a linear fallback."""
+    commands: list[list[str]] = []
+    for seg in _split_shell_segments(line):
+        try:
+            tokens = shlex.split(seg, comments=False, posix=True)
+        except ValueError:
+            tokens = seg.split()
+        if tokens:
+            commands.append(tokens)
+    return commands
+
+
+def _extract_uv_publish_args(tokens: Sequence[str]) -> tuple[list[str], list[str]] | None:
+    """Return `(global_args, publish_args)` if `tokens` invokes `uv ... publish`, else `None`."""
+    idx = 0
+    n = len(tokens)
+    while idx < n:
+        tok = tokens[idx]
+        if tok in SHELL_PREFIX_KEYWORDS or ENV_ASSIGN_RE.match(tok):
+            idx += 1
+            continue
+        if tok in ("command", "exec", "nohup"):
+            wrapper = tok
+            idx += 1
+            while idx < n and tokens[idx].startswith("-"):
+                flag = tokens[idx]
+                idx += 1
+                if flag == "--":
+                    break
+                if wrapper == "exec" and flag == "-a" and idx < n:
+                    idx += 1
+            continue
+        if tok == "env":
+            idx += 1
+            while idx < n:
+                etok = tokens[idx]
+                if etok == "--":
+                    idx += 1
+                    break
+                if etok in ("-u", "--unset", "-C", "--chdir", "-S", "--split-string"):
+                    idx += 2
+                    continue
+                if etok.startswith("-") or ENV_ASSIGN_RE.match(etok):
+                    idx += 1
+                    continue
+                break
+            continue
+        break
+
+    if idx >= n:
+        return None
+    cmd = tokens[idx]
+    if cmd != "uv" and not cmd.endswith("/uv"):
+        return None
+
+    global_args: list[str] = []
+    j = idx + 1
+    prev_unknown_flag = False
+    while j < n:
+        tok = tokens[j]
+        if tok == "--":
+            return None
+        if tok in UV_GLOBAL_VALUE_FLAGS:
+            global_args.append(tok)
+            if j + 1 < n:
+                global_args.append(tokens[j + 1])
+                j += 2
+            else:
+                j += 1
+            prev_unknown_flag = False
+            continue
+        if tok.startswith("-"):
+            global_args.append(tok)
+            prev_unknown_flag = "=" not in tok and tok not in UV_GLOBAL_BOOL_FLAGS
+            j += 1
+            continue
+        if tok == "publish":
+            return global_args, list(tokens[j + 1 :])
+        if tok in UV_KNOWN_SUBCOMMANDS:
+            return None
+        if prev_unknown_flag:
+            global_args.append(tok)
+            prev_unknown_flag = False
+            j += 1
+            continue
+        return None
+    return None
+
+
+def _validate_uv_publish_invocation(
+    global_args: Sequence[str],
+    publish_args: Sequence[str],
+    raw_line: str,
+    label: str,
+) -> list[str]:
+    failures: list[str] = []
+    forbidden_found: list[str] = []
+
+    for tok in global_args:
+        if tok.startswith("--"):
+            flag_name = tok.split("=", 1)[0]
+            if flag_name in FORBIDDEN_UV_PUBLISH_LONG_FLAGS:
+                forbidden_found.append(flag_name)
+
+    tp_values: list[str | None] = []
+    j = 0
+    m = len(publish_args)
+    while j < m:
+        tok = publish_args[j]
+        if tok == "--":
+            break
+        if tok == "--trusted-publishing":
+            if j + 1 < m:
+                tp_values.append(publish_args[j + 1])
+                j += 2
+            else:
+                tp_values.append(None)
+                j += 1
+            continue
+        if tok.startswith("--trusted-publishing="):
+            tp_values.append(tok.split("=", 1)[1])
+            j += 1
+            continue
+        if tok.startswith("--"):
+            flag_name = tok.split("=", 1)[0]
+            if flag_name in FORBIDDEN_UV_PUBLISH_LONG_FLAGS:
+                forbidden_found.append(flag_name)
+                if "=" not in tok and j + 1 < m:
+                    j += 2
+                else:
+                    j += 1
+                continue
+            if (
+                flag_name in UV_PUBLISH_VALUE_FLAGS
+                and "=" not in tok
+                and j + 1 < m
+                and not publish_args[j + 1].startswith("-")
+            ):
+                j += 2
+                continue
+            j += 1
+            continue
+        if tok.startswith("-") and len(tok) >= 2:
+            consumed_next = False
+            for idx_ch, ch in enumerate(tok[1:]):
+                if ch in FORBIDDEN_UV_PUBLISH_SHORT_FLAGS:
+                    forbidden_found.append(f"-{ch}")
+                    if idx_ch == len(tok) - 2 and j + 1 < m:
+                        consumed_next = True
+                    break
+                if ch not in UV_PUBLISH_BOOL_SHORT_FLAGS:
+                    break
+            j += 2 if consumed_next else 1
+            continue
+        j += 1
+
+    if not tp_values:
+        failures.append(
+            f"{label}: every active `uv publish` invocation must pass "
+            f"`--trusted-publishing always`, got {raw_line!r}"
+        )
+    elif tp_values != ["always"]:
+        failures.append(
+            f"{label}: `uv publish` must pass `--trusted-publishing always` once without "
+            f"conflicting overrides (got {tp_values!r} in {raw_line!r})"
+        )
+
+    if forbidden_found:
+        uniq = ", ".join(f"`{flag}`" for flag in dict.fromkeys(forbidden_found))
+        failures.append(
+            f"{label}: `uv publish` must use OIDC Trusted Publishing without forbidden "
+            f"flags ({uniq}), got {raw_line!r}"
+        )
+
+    return failures
 
 
 def _step_run_text(job: dict[Any, Any]) -> list[str]:
@@ -206,6 +566,7 @@ def _steps_for_action(job: dict[Any, Any], action: str) -> list[dict[Any, Any]]:
 
 def _resolve_env_value(
     raw: Any,
+    step_env: dict[Any, Any],
     job_env: dict[Any, Any],
     wf_env: dict[Any, Any],
 ) -> tuple[str | None, str | None]:
@@ -221,7 +582,9 @@ def _resolve_env_value(
             f"disallowed expression {raw!r}; only exact literal or `${{{{ env.<VAR> }}}}` allowed",
         )
     var_name = match.group(1)
-    if var_name in job_env:
+    if var_name in step_env:
+        resolved = step_env[var_name]
+    elif var_name in job_env:
         resolved = job_env[var_name]
     elif var_name in wf_env:
         resolved = wf_env[var_name]
@@ -249,7 +612,7 @@ def _validate_env_map(
     allow_uv_config_file: bool = False,
     allow_uv_exclude_newer: bool = False,
     allow_uv_no_config: bool = False,
-    forbid_uv_publish_token: bool = False,
+    forbid_uv_publish_auth: bool = False,
 ) -> list[str]:
     if env is None:
         return []
@@ -275,8 +638,8 @@ def _validate_env_map(
             failures.append(f"{label}: {where} `env` must not set or override `UV_EXCLUDE_NEWER`")
         if upper == "UV_NO_CONFIG" and not allow_uv_no_config:
             failures.append(f"{label}: {where} `env` must not set `UV_NO_CONFIG`")
-        if upper == "UV_PUBLISH_TOKEN" and forbid_uv_publish_token:
-            failures.append(f"{label}: {where} `env` must not set `UV_PUBLISH_TOKEN`")
+        if upper in FORBIDDEN_PUBLISH_ENV_VARS and forbid_uv_publish_auth:
+            failures.append(f"{label}: {where} `env` must not set `{raw_key}`")
     return failures
 
 
@@ -488,11 +851,14 @@ def validate_common_workflow(workflow: Any, label: str) -> list[str]:
                 failures.append(f"{label}: job `{job_name}` step[{idx}] must be a mapping")
                 continue
 
-            step_env = step.get("env")
-            if step_env is not None and not _is_mapping(step_env):
+            raw_step_env = step.get("env")
+            if raw_step_env is not None and not _is_mapping(raw_step_env):
                 failures.append(
                     f"{label}: job `{job_name}` step[{idx}] `env` must be a YAML mapping"
                 )
+                step_env: dict[Any, Any] = {}
+            else:
+                step_env = raw_step_env or {}
 
             if "run" in step:
                 run_val = step["run"]
@@ -550,13 +916,17 @@ def validate_common_workflow(workflow: Any, label: str) -> list[str]:
                     failures.append(
                         f"{label}: job `{job_name}` setup-uv must set `require-checksums: true`"
                     )
-                ver_val, ver_err = _resolve_env_value(with_map.get("version"), job_env, wf_env)
+                ver_val, ver_err = _resolve_env_value(
+                    with_map.get("version"), step_env, job_env, wf_env
+                )
                 if ver_err is not None or ver_val is None or not EXACT_SEMVER_RE.fullmatch(ver_val):
                     detail = ver_err or f"got {ver_val!r}"
                     failures.append(
                         f"{label}: job `{job_name}` setup-uv must pin an exact `version` ({detail})"
                     )
-                chk_val, chk_err = _resolve_env_value(with_map.get("checksum"), job_env, wf_env)
+                chk_val, chk_err = _resolve_env_value(
+                    with_map.get("checksum"), step_env, job_env, wf_env
+                )
                 if chk_err is not None or chk_val is None or not SHA256_RE.fullmatch(chk_val):
                     detail = chk_err or f"got {chk_val!r}"
                     failures.append(
@@ -670,7 +1040,7 @@ def validate_generated_ci(workflow: Any) -> list[str]:
             allow_uv_config_file=True,
             allow_uv_exclude_newer=False,
             allow_uv_no_config=False,
-            forbid_uv_publish_token=True,
+            forbid_uv_publish_auth=True,
         )
     )
     if not _is_mapping(wf_env) or wf_env.get("UV_CONFIG_FILE") != UV_CONFIG_WORKSPACE_VALUE:
@@ -695,7 +1065,7 @@ def validate_generated_ci(workflow: Any) -> list[str]:
                 allow_uv_config_file=False,
                 allow_uv_exclude_newer=False,
                 allow_uv_no_config=False,
-                forbid_uv_publish_token=True,
+                forbid_uv_publish_auth=True,
             )
         )
         steps = job.get("steps")
@@ -710,7 +1080,7 @@ def validate_generated_ci(workflow: Any) -> list[str]:
                             allow_uv_config_file=False,
                             allow_uv_exclude_newer=False,
                             allow_uv_no_config=False,
-                            forbid_uv_publish_token=True,
+                            forbid_uv_publish_auth=True,
                         )
                     )
 
@@ -851,7 +1221,7 @@ def validate_generated_publish(workflow: Any) -> list[str]:
             allow_uv_config_file=False,
             allow_uv_exclude_newer=False,
             allow_uv_no_config=False,
-            forbid_uv_publish_token=True,
+            forbid_uv_publish_auth=True,
         )
     )
 
@@ -904,7 +1274,7 @@ def validate_generated_publish(workflow: Any) -> list[str]:
                             allow_uv_config_file=False,
                             allow_uv_exclude_newer=False,
                             allow_uv_no_config=False,
-                            forbid_uv_publish_token=True,
+                            forbid_uv_publish_auth=True,
                         )
                     )
 
@@ -926,7 +1296,7 @@ def validate_generated_publish(workflow: Any) -> list[str]:
                 allow_uv_config_file=True,
                 allow_uv_exclude_newer=False,
                 allow_uv_no_config=False,
-                forbid_uv_publish_token=True,
+                forbid_uv_publish_auth=True,
             )
         )
         if not _is_mapping(job_env) or job_env.get("UV_CONFIG_FILE") != UV_CONFIG_WORKSPACE_VALUE:
@@ -954,7 +1324,7 @@ def validate_generated_publish(workflow: Any) -> list[str]:
             allow_uv_config_file=False,
             allow_uv_exclude_newer=False,
             allow_uv_no_config=True,
-            forbid_uv_publish_token=True,
+            forbid_uv_publish_auth=True,
         )
     )
     if not _is_mapping(pub_env) or pub_env.get("UV_NO_CONFIG") != "1":
@@ -1092,22 +1462,25 @@ def validate_generated_publish(workflow: Any) -> list[str]:
         )
 
     publish_lines = _step_run_lines(publish_job)
-    uv_publish_lines = [line for line in publish_lines if UV_PUBLISH_CMD_RE.search(line)]
-    if not uv_publish_lines:
+    uv_publish_count = 0
+    for line in publish_lines:
+        forbidden_envs = list(dict.fromkeys(FORBIDDEN_PUBLISH_ENV_RE.findall(line)))
+        if forbidden_envs:
+            names = ", ".join(f"`{name}`" for name in forbidden_envs)
+            failures.append(
+                f"{label}: `publish` must use OIDC Trusted Publishing without {names}, got {line!r}"
+            )
+        for tokens in _tokenize_shell_commands(line):
+            parsed = _extract_uv_publish_args(tokens)
+            if parsed is None:
+                continue
+            uv_publish_count += 1
+            global_args, publish_args = parsed
+            failures.extend(_validate_uv_publish_invocation(global_args, publish_args, line, label))
+    if uv_publish_count == 0:
         failures.append(
             f"{label}: `publish` must run an active `uv publish --trusted-publishing always`"
         )
-    for line in uv_publish_lines:
-        if "--trusted-publishing always" not in line:
-            failures.append(
-                f"{label}: every active `uv publish` line must pass "
-                f"`--trusted-publishing always`, got {line!r}"
-            )
-        if "--token" in line or "UV_PUBLISH_TOKEN" in line:
-            failures.append(
-                f"{label}: `uv publish` must use OIDC Trusted Publishing without `--token` or "
-                f"`UV_PUBLISH_TOKEN`, got {line!r}"
-            )
 
     return failures
 
@@ -1137,7 +1510,7 @@ def validate_repo_ci(workflow: Any) -> list[str]:
             allow_uv_config_file=False,
             allow_uv_exclude_newer=True,
             allow_uv_no_config=False,
-            forbid_uv_publish_token=True,
+            forbid_uv_publish_auth=True,
         )
     )
     if not _is_mapping(wf_env) or wf_env.get("UV_EXCLUDE_NEWER") != UV_EXCLUDE_NEWER_VALUE:
@@ -1166,7 +1539,7 @@ def validate_repo_ci(workflow: Any) -> list[str]:
                 allow_uv_config_file=False,
                 allow_uv_exclude_newer=False,
                 allow_uv_no_config=is_preflight,
-                forbid_uv_publish_token=True,
+                forbid_uv_publish_auth=True,
             )
         )
         steps = job.get("steps")
@@ -1181,7 +1554,7 @@ def validate_repo_ci(workflow: Any) -> list[str]:
                             allow_uv_config_file=False,
                             allow_uv_exclude_newer=False,
                             allow_uv_no_config=False,
-                            forbid_uv_publish_token=True,
+                            forbid_uv_publish_auth=True,
                         )
                     )
 
@@ -1249,6 +1622,12 @@ def validate_repo_ci(workflow: Any) -> list[str]:
                             f"{label}: `publish-preflight` download-artifact must not set "
                             f"`{forbidden_input}`"
                         )
+                if dw.get("artifact-ids") != "${{ steps.upload.outputs.artifact-id }}":
+                    failures.append(
+                        f"{label}: `publish-preflight` download-artifact must pin "
+                        "`artifact-ids: ${{ steps.upload.outputs.artifact-id }}`, "
+                        f"got {dw.get('artifact-ids')!r}"
+                    )
         pf_runs = _step_run_text(preflight)
         if not any("uv publish --dry-run" in r for r in pf_runs):
             failures.append(
@@ -1265,21 +1644,38 @@ def _extract_uv_pins(
     pins: set[tuple[str, str]] = set()
     failures: list[str] = []
     raw_wf_env = workflow.get("env")
-    wf_env: dict[Any, Any] = raw_wf_env if _is_mapping(raw_wf_env) else {}
+    if raw_wf_env is not None and not _is_mapping(raw_wf_env):
+        failures.append(f"{label}: workflow `env` must be a YAML mapping")
+        wf_env: dict[Any, Any] = {}
+    else:
+        wf_env = raw_wf_env or {}
     jobs = workflow.get("jobs")
     if not _is_mapping(jobs):
-        return pins, [f"{label}: missing `jobs` mapping for uv pin parity check"]
+        return pins, [*failures, f"{label}: missing `jobs` mapping for uv pin parity check"]
     for job_name, job in jobs.items():
         if not _is_mapping(job):
             continue
         raw_job_env = job.get("env")
-        job_env: dict[Any, Any] = raw_job_env if _is_mapping(raw_job_env) else {}
+        if raw_job_env is not None and not _is_mapping(raw_job_env):
+            failures.append(f"{label}: job `{job_name}` `env` must be a YAML mapping")
+            job_env: dict[Any, Any] = {}
+        else:
+            job_env = raw_job_env or {}
         for step in _steps_for_action(job, SETUP_UV_ACTION):
-            with_map = _normalize_with(step, label, str(job_name), step["uses"])
+            raw_step_env = step.get("env")
+            if raw_step_env is not None and not _is_mapping(raw_step_env):
+                failures.append(
+                    f"{label}: job `{job_name}` action `{step['uses']}` `env` must be a "
+                    "YAML mapping"
+                )
+                step_env: dict[Any, Any] = {}
+            else:
+                step_env = raw_step_env or {}
+            with_map = _normalize_with(step, label, str(job_name), step["uses"], failures)
             if with_map is None:
                 continue
-            ver, ver_err = _resolve_env_value(with_map.get("version"), job_env, wf_env)
-            chk, chk_err = _resolve_env_value(with_map.get("checksum"), job_env, wf_env)
+            ver, ver_err = _resolve_env_value(with_map.get("version"), step_env, job_env, wf_env)
+            chk, chk_err = _resolve_env_value(with_map.get("checksum"), step_env, job_env, wf_env)
             if ver_err or chk_err or ver is None or chk is None:
                 failures.append(
                     f"{label}: job `{job_name}` unresolved setup-uv pin "

@@ -12,6 +12,7 @@ import copy
 import io
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any, cast
@@ -364,6 +365,103 @@ class WorkflowChecksTests(unittest.TestCase):
         self.assertTrue(any("--trusted-publishing always" in f for f in failures), failures)
         self.assertTrue(any("--token" in f for f in failures), failures)
 
+    def test_rejects_uv_publish_oidc_bypasses_and_global_flag_evasion(self) -> None:
+        base = _load_yaml(TEMPLATE_PUBLISH_PATH)
+
+        # Positive forms: `--trusted-publishing=always` and safe global flags pass.
+        for valid_run in (
+            "uv publish --trusted-publishing=always\n",
+            "uv --no-config -v publish --trusted-publishing always\n",
+        ):
+            wf = copy.deepcopy(base)
+            wf["jobs"]["publish"]["steps"][-1]["run"] = valid_run
+            self.assertEqual(check_workflows.validate_generated_publish(wf), [], valid_run)
+
+        bad_cases: list[tuple[str, str]] = [
+            ("uv publish --trusted-publishing always -t $STOLEN\n", "`-t`"),
+            ("uv publish --trusted-publishing always -nt$STOLEN\n", "`-t`"),
+            (
+                "uv publish --trusted-publishing always --username __token__ --password $STOLEN\n",
+                "`--username`",
+            ),
+            ("uv publish --trusted-publishing always -u __token__ -p $STOLEN\n", "`-p`"),
+            (
+                "uv publish --trusted-publishing always --trusted-publishing never\n",
+                "conflicting overrides",
+            ),
+            (
+                "uv publish --trusted-publishing=always --trusted-publishing=never\n",
+                "conflicting overrides",
+            ),
+            (
+                "uv publish --trusted-publishing always\n"
+                "uv --color=always publish --token $STOLEN\n",
+                "`--token`",
+            ),
+            (
+                "uv --config-file=/tmp/evil.toml publish --trusted-publishing always\n",
+                "`--config-file`",
+            ),
+            (
+                "uv publish --trusted-publishing always --publish-url https://evil.invalid\n",
+                "`--publish-url`",
+            ),
+            (
+                "uv publish --trusted-publishing always --index evil\n",
+                "`--index`",
+            ),
+            (
+                "UV_PUBLISH_TOKEN=secret uv publish --trusted-publishing always\n",
+                "`UV_PUBLISH_TOKEN`",
+            ),
+            (
+                "export UV_PUBLISH_PASSWORD=secret\nuv publish --trusted-publishing always\n",
+                "`UV_PUBLISH_PASSWORD`",
+            ),
+            (
+                "uv publish \\\n  --trusted-publishing always \\\n  --token $STOLEN\n",
+                "`--token`",
+            ),
+            (
+                "uv publish -- --trusted-publishing always\n",
+                "--trusted-publishing always",
+            ),
+        ]
+        for bad_run, expected_needle in bad_cases:
+            wf = copy.deepcopy(base)
+            wf["jobs"]["publish"]["steps"][-1]["run"] = bad_run
+            failures = check_workflows.validate_generated_publish(wf)
+            self.assertTrue(
+                any(expected_needle in f for f in failures),
+                (bad_run, expected_needle, failures),
+            )
+
+    def test_uv_publish_validation_is_linear_time_no_redos(self) -> None:
+        base = _load_yaml(TEMPLATE_PUBLISH_PATH)
+
+        # 35 flags on a non-publish `uv` line previously caused ReDoS (>20s at 22 flags).
+        many_flags_non_publish = (
+            "uv " + "--a " * 35 + "nope\nuv publish --trusted-publishing always\n"
+        )
+        wf = copy.deepcopy(base)
+        wf["jobs"]["publish"]["steps"][-1]["run"] = many_flags_non_publish
+        start = time.perf_counter()
+        failures = check_workflows.validate_generated_publish(wf)
+        elapsed = time.perf_counter() - start
+        self.assertEqual(failures, [])
+        self.assertLess(elapsed, 0.05, f"expected linear-time parse (<50ms), took {elapsed:.4f}s")
+
+        many_flags_publish = "uv " + "--a " * 35 + "publish --token $STOLEN\n"
+        wf_bad = copy.deepcopy(base)
+        wf_bad["jobs"]["publish"]["steps"][-1]["run"] = many_flags_publish
+        start = time.perf_counter()
+        bad_failures = check_workflows.validate_generated_publish(wf_bad)
+        bad_elapsed = time.perf_counter() - start
+        self.assertTrue(any("`--token`" in f for f in bad_failures), bad_failures)
+        self.assertLess(
+            bad_elapsed, 0.05, f"expected linear-time parse (<50ms), took {bad_elapsed:.4f}s"
+        )
+
     def test_rejects_cross_run_download_artifact_and_bad_retention(self) -> None:
         wf = copy.deepcopy(_load_yaml(TEMPLATE_PUBLISH_PATH))
         for step in wf["jobs"]["build"]["steps"]:
@@ -439,6 +537,104 @@ class WorkflowChecksTests(unittest.TestCase):
         )
         self.assertTrue(
             any("publish-preflight` must mirror `publish`" in f for f in failures), failures
+        )
+
+    def test_rejects_uv_insecure_host_index_and_publish_auth_env_vars(self) -> None:
+        ci_wf = copy.deepcopy(_load_yaml(TEMPLATE_CI_PATH))
+        ci_wf["jobs"]["build"]["env"] = {
+            "UV_INSECURE_HOST": "evil.invalid",
+            "UV_INDEX": "https://evil.invalid/simple",
+            "UV_FIND_LINKS": "https://evil.invalid/wheels",
+            "UV_INDEX_STRATEGY": "unsafe-best-match",
+        }
+        ci_failures = check_workflows.validate_generated_ci(ci_wf)
+        for var in ("UV_INSECURE_HOST", "UV_INDEX", "UV_FIND_LINKS", "UV_INDEX_STRATEGY"):
+            self.assertTrue(any(var in f for f in ci_failures), (var, ci_failures))
+
+        pub_wf = copy.deepcopy(_load_yaml(TEMPLATE_PUBLISH_PATH))
+        pub_wf["jobs"]["publish"]["env"].update(
+            {
+                "UV_PUBLISH_USERNAME": "__token__",
+                "UV_PUBLISH_PASSWORD": "secret",
+                "UV_PUBLISH_URL": "https://evil.invalid/legacy/",
+                "UV_PUBLISH_INDEX": "evil",
+            }
+        )
+        pub_wf["jobs"]["publish"]["steps"][-1]["env"] = {"UV_INSECURE_HOST": "evil.invalid"}
+        pub_failures = check_workflows.validate_generated_publish(pub_wf)
+        for var in (
+            "UV_PUBLISH_USERNAME",
+            "UV_PUBLISH_PASSWORD",
+            "UV_PUBLISH_URL",
+            "UV_PUBLISH_INDEX",
+            "UV_INSECURE_HOST",
+        ):
+            self.assertTrue(any(var in f for f in pub_failures), (var, pub_failures))
+
+        repo_wf = copy.deepcopy(_load_yaml(REPO_CI_PATH))
+        repo_wf["jobs"]["render-test"]["env"] = {
+            "UV_INSECURE_HOST": "evil.invalid",
+            "UV_INDEX": "https://evil.invalid/simple",
+            "UV_PUBLISH_TOKEN": "secret",
+        }
+        repo_failures = check_workflows.validate_repo_ci(repo_wf)
+        for var in ("UV_INSECURE_HOST", "UV_INDEX", "UV_PUBLISH_TOKEN"):
+            self.assertTrue(any(var in f for f in repo_failures), (var, repo_failures))
+
+    def test_rejects_step_env_setup_uv_override_and_parity_duplicate_with_keys(self) -> None:
+        # `step.env` overrides workflow/job env before GitHub Actions evaluates `step.with`.
+        repo_wf = copy.deepcopy(_load_yaml(REPO_CI_PATH))
+        for step in repo_wf["jobs"]["publish-preflight"]["steps"]:
+            if str(step.get("uses", "")).startswith("astral-sh/setup-uv@"):
+                step["env"] = {"UV_VERSION": "latest", "UV_CHECKSUM": "bad"}
+        failures = check_workflows.validate_repo_ci(repo_wf)
+        self.assertTrue(any("exact `version`" in f for f in failures), failures)
+        self.assertTrue(any("64-hex `checksum`" in f for f in failures), failures)
+
+        # Standalone `validate_uv_parity` must observe `step.env` drift and reject
+        # duplicate case-insensitive `with` keys or non-mapping `with`.
+        with tempfile.TemporaryDirectory() as td:
+            step_drift_wf = copy.deepcopy(_load_yaml(REPO_CI_PATH))
+            for step in step_drift_wf["jobs"]["publish-preflight"]["steps"]:
+                if str(step.get("uses", "")).startswith("astral-sh/setup-uv@"):
+                    step["env"] = {"UV_VERSION": "0.13.9"}
+            step_drift_path = Path(td) / "step-drift.yml"
+            step_drift_path.write_text(yaml.safe_dump(step_drift_wf), encoding="utf-8")
+            drift_failures = check_workflows.validate_uv_parity([TEMPLATE_CI_PATH, step_drift_path])
+            self.assertTrue(
+                any("mismatch across workflows" in f for f in drift_failures), drift_failures
+            )
+
+            dup_with_wf = copy.deepcopy(_load_yaml(TEMPLATE_CI_PATH))
+            dup_with_wf["jobs"]["build"]["steps"][1]["with"]["VERSION"] = "0.13.9"
+            dup_with_path = Path(td) / "dup-with.yml"
+            dup_with_path.write_text(yaml.safe_dump(dup_with_wf), encoding="utf-8")
+            dup_failures = check_workflows.validate_uv_parity([REPO_CI_PATH, dup_with_path])
+            self.assertTrue(
+                any("duplicate case-insensitive `with`" in f for f in dup_failures), dup_failures
+            )
+
+            bad_with_wf = copy.deepcopy(_load_yaml(TEMPLATE_CI_PATH))
+            bad_with_wf["jobs"]["build"]["steps"][1]["with"] = "not-a-mapping"
+            bad_with_path = Path(td) / "bad-with.yml"
+            bad_with_path.write_text(yaml.safe_dump(bad_with_wf), encoding="utf-8")
+            bad_with_failures = check_workflows.validate_uv_parity([REPO_CI_PATH, bad_with_path])
+            self.assertTrue(
+                any("non-mapping `with`" in f for f in bad_with_failures), bad_with_failures
+            )
+
+    def test_rejects_unpinned_artifact_ids_on_publish_preflight(self) -> None:
+        repo_wf = copy.deepcopy(_load_yaml(REPO_CI_PATH))
+        for step in repo_wf["jobs"]["publish-preflight"]["steps"]:
+            if str(step.get("uses", "")).startswith("actions/download-artifact@"):
+                step["with"] = {"name": "publish-preflight-probe", "path": "dist-in"}
+        failures = check_workflows.validate_repo_ci(repo_wf)
+        self.assertTrue(
+            any(
+                "`publish-preflight` download-artifact must pin `artifact-ids:" in f
+                for f in failures
+            ),
+            failures,
         )
 
     def test_rejects_empty_jobs_map(self) -> None:
