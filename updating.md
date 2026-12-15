@@ -164,11 +164,11 @@ days. Fresh releases are the most likely to be yanked, to carry regressions, or 
 to be a compromised/typosquatted artifact that hasn’t yet been caught.
 Prefer the latest version that is both at least 14 days old and has had subsequent patch
 releases without being yanked.
-Generated `pyproject.toml`, CI, the generated Makefile, and the repository Makefile
-enforce a 14-day cool-off window (the pinned uv accepts the relative duration
-`"14 days"` directly).
-Keep the project setting as the primary safe default for direct uv commands; environment
-variables remain explicit per-invocation overrides.
+Generated `uv.toml` enforces a 14-day cool-off window (the pinned uv accepts the
+relative duration `"14 days"` directly); the generated Makefile and CI select `uv.toml`
+explicitly via `UV_CONFIG_FILE`, and the repository Makefile sets `UV_EXCLUDE_NEWER`.
+Keep `uv.toml` as the primary safe default for direct uv commands; environment variables
+remain explicit per-invocation overrides.
 
 For every changed item, verify the canonical repository and maintainer, inspect all
 intervening release notes and source changes, record registry hashes or attestations,
@@ -185,7 +185,8 @@ Avoid introducing new dependencies when a small amount of first-party code will 
 In the template repo, update these files as needed:
 
 - **Dev dependency lower bounds** in `template/pyproject.toml.jinja` (these are `>=`
-  floors, not exact pins; CI enforces the cool-off via `UV_EXCLUDE_NEWER`)
+  floors, not exact pins; CI enforces the cool-off via `uv.toml` selected by
+  `UV_CONFIG_FILE`)
 - **Build backend pins** in both `[build-system].requires` and the locked `build`
   dependency group. Keep the generated non-isolated build path in sync so release
   artifacts use the lockfile-resolved graph
@@ -339,7 +340,7 @@ make install
 make lint-check
 make test
 make build
-uvx --exclude-newer "14 days" uv@0.13.10 audit --locked \
+uvx --exclude-newer "14 days" uv@0.13.10 audit --locked --config-file uv.toml \
   --preview-features audit-command
 ```
 

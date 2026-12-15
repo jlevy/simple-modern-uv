@@ -32,7 +32,7 @@ The template requires Python 3.11+. `UV_CONFIG_FILE=uv.toml uv python install` d
 a managed interpreter; pin one for the project with
 `UV_CONFIG_FILE=uv.toml uv python pin 3.12` (writes `.python-version`). If uv itself
 errors with “required-version”, upgrade uv: the template supports the reviewed uv 0.13
-line (`>=0.13.0,<0.14`), matching its pinned CI toolchain.
+line (`>=0.13.10,<0.14`), matching its pinned CI toolchain.
 Versions older than uv 0.9.17 may instead fail while parsing the relative duration
 `"14 days"`, before they can report the project’s required version.
 Treat that parse error the same way and upgrade uv first.
@@ -88,12 +88,14 @@ Follow `docs/publishing.md` in the project; no API tokens are needed.
 
 The checked-in `uv.toml` sets a 14-day supply-chain cooling-off window, so releases
 newer than that are deliberately invisible.
-The Makefile and CI select that file with `UV_CONFIG_FILE`; CI also sets the equivalent
-`UV_EXCLUDE_NEWER` value.
-This is a feature; don’t remove it to get a day-old package or let ambient user settings
-change the lock. Use the project’s standard commands when debugging resolution
-differences; make any reviewed exception an explicit, documented per-invocation
-override.
+The Makefile and CI select that file exclusively with `UV_CONFIG_FILE`, keeping
+`uv.toml` as the single source of truth so stricter project cooldowns are never silently
+overridden. This is a feature; don’t remove it to get a day-old package or let ambient
+user settings change the lock.
+Use the project’s standard commands when debugging resolution differences; for an
+approved fresh-release exception, add a package-scoped `exclude-newer-package` entry in
+`uv.toml` (a timestamped cutoff for third-party releases, or `false` only for a standing
+first-party exemption) and commit `uv.toml` with `uv.lock`.
 
 ## Tests Pass Locally but CI Fails on a Python Version
 

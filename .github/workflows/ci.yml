@@ -69,7 +69,7 @@ jobs:
           checksum: ${{ env.UV_CHECKSUM }}
           require-checksums: true
           enable-cache: true
-          # setup-uv v9 defaults to retaining wheels to reduce PyPI load. Keep
+          # setup-uv defaults to retaining wheels since v9 to reduce PyPI load. Keep
           # that tradeoff explicit so a future action default cannot change it.
           prune-cache: false
           python-version: "3.12"
@@ -96,6 +96,10 @@ jobs:
                 .github/workflows/publish.yml
               grep -Fq 'UV_CONFIG_FILE: $''{{ github.workspace }}/uv.toml' .github/workflows/ci.yml
               grep -Fq 'UV_CONFIG_FILE: $''{{ github.workspace }}/uv.toml' .github/workflows/publish.yml
+              if grep -qE '^[[:space:]]*UV_EXCLUDE_NEWER\b' .github/workflows/ci.yml .github/workflows/publish.yml; then
+                echo "unexpected UV_EXCLUDE_NEWER assignment in generated workflows" >&2
+                exit 1
+              fi
               grep -q 'enable-cache: false' .github/workflows/publish.yml
               ;;
             no-publish-proprietary)
@@ -116,10 +120,14 @@ jobs:
           test -f uv.toml
           grep -q '## Working with a Coding Agent' README.md
           grep -q 'simple-modern-uv/tree/main/skills/simple-modern-uv' AGENTS.md
-          grep -q 'required-version = ">=0.13.0,<0.14"' uv.toml
+          grep -q 'required-version = ">=0.13.10,<0.14"' uv.toml
           grep -q 'exclude-newer = "14 days"' uv.toml
           ! grep -q '^\[tool\.uv\]' pyproject.toml
           grep -q 'UV_CONFIG_FILE := .*uv.toml' Makefile
+          if grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_EXCLUDE_NEWER\b' Makefile; then
+            echo "unexpected UV_EXCLUDE_NEWER assignment in generated Makefile" >&2
+            exit 1
+          fi
           grep -q '@AGENTS.md' CLAUDE.md
           test -f .copier-answers.yml
           uvx flowmark-rs@0.4.0 --auto --check .
@@ -129,6 +137,7 @@ jobs:
         # dynamic versioning gives the editable install a real version.
         run: |
           cd /tmp/render
+          unset UV_EXCLUDE_NEWER
           export UV_CONFIG_FILE="$PWD/uv.toml"
           git init -q --initial-branch=main
           git add -A
@@ -142,6 +151,7 @@ jobs:
       - name: Lint, test, build
         run: |
           cd /tmp/render
+          unset UV_EXCLUDE_NEWER
           export UV_CONFIG_FILE="$PWD/uv.toml"
           mkdir -p tests/review-fixtures
           cp "$GITHUB_WORKSPACE/.github/fixtures/ruff-markdown-input.txt" \

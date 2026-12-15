@@ -15,14 +15,10 @@ permissions:
   contents: read
 
 env:
-  # Use only the checked-in resolution policy so ambient runner configuration cannot
-  # make uv.lock appear stale or alter dependency selection.
+  # Use only the checked-in uv.toml so ambient runner configuration cannot alter
+  # dependency selection or override the project's exclude-newer cool-off. See the
+  # Supply Chain Hardening section in docs/development.md.
   UV_CONFIG_FILE: ${{ github.workspace }}/uv.toml
-  # Supply-chain cool-off: only consider releases older than this, so CI never
-  # resolves packages too new to have been vetted. The uv 0.13 line required by
-  # uv.toml and pinned below accepts a relative duration directly. See the Supply
-  # Chain Hardening section in docs/development.md.
-  UV_EXCLUDE_NEWER: "14 days"
 
 jobs:
   build:
@@ -77,7 +73,7 @@ jobs:
 
       - name: Install all dependencies
         # --locked: install from uv.lock and fail if pyproject.toml made it stale.
-        # (UV_EXCLUDE_NEWER, set above, governs any resolution that does happen.)
+        # (uv.toml, selected via UV_CONFIG_FILE above, governs any resolution that does happen.)
         run: uv sync --locked --all-extras --all-groups
 
       - name: Run linting

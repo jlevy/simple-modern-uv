@@ -30,7 +30,7 @@ agents:
 
 ```shell
 NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z \
-  npx --yes skills@1.9.1 add jlevy/simple-modern-uv \
+  npx --yes skills@1.5.18 add jlevy/simple-modern-uv \
     --skill simple-modern-uv --yes
 ```
 
@@ -445,9 +445,9 @@ follows:
   (most malicious publishes are caught within days).
   uv supports a relative
   [dependency cooldown](https://docs.astral.sh/uv/concepts/resolution/#dependency-cooldowns)
-  such as `"14 days"`; this template sets it in generated `uv.toml`, CI, and the
-  Makefile. Standard workflows select that checked-in file explicitly so ambient user
-  settings cannot make `uv.lock` nonportable.
+  such as `"14 days"`; this template sets it in generated `uv.toml`, and standard
+  Makefile and CI workflows select that checked-in file explicitly via `UV_CONFIG_FILE`
+  so ambient user settings cannot make `uv.lock` nonportable.
 
 - **Vet what you add:** Only add dependencies you can verify upstream, and prefer a
   little first-party code over pulling in a new dependency.
