@@ -116,9 +116,10 @@ These are project decisions, not incidental implementation details.
 ## Verification and Handoff
 
 Verify every touched path.
-Full and core adoption normally require `make install` and `make check` (`lint-check`
-plus `test`); publishable projects also require `make build`. Selective adoption runs
-the smallest commands that prove the selected features and their failure paths.
+Full and core adoption normally require `make install` and `make check`
+(`uv lock --check`, `lint-check`, and `pytest`); publishable projects also require
+`make build`. Selective adoption runs the smallest commands that prove the selected
+features and their failure paths.
 Validate workflow syntax and preserve existing tests whenever CI changes.
 
 Before reporting success, summarize five categories:

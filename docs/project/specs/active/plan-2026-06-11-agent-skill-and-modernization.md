@@ -136,9 +136,9 @@ Mechanics of the contract:
   interactive-prompt experience the agent replaces).
 - **Execute non-interactively** via pinned `uvx copier … --defaults --data k=v` when a
   render or update is part of the selected workflow.
-- **Verify before declaring done**: full and core adoption run `make install`,
-  `make lint`, and `make test` (plus `make build` when publishing); selective adoption
-  runs the smallest checks that prove each touched feature.
+- **Verify before declaring done**: full and core adoption run `make install` and
+  `make check` (plus `make build` when publishing); selective adoption runs the smallest
+  checks that prove each touched feature.
 - **End with next steps**, not a dead stop: README fill-in, repo creation/push, Trusted
   Publishing setup (if publishing), how to update later.
 
@@ -157,8 +157,9 @@ core-toolchain aligned rather than template-managed.
 
 The user pastes one thing into a compatible agent (both variants in the README):
 
-```
-npx --yes skills@1.9.1 add jlevy/simple-modern-uv --skill simple-modern-uv --yes
+```shell
+NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z \
+  npx --yes skills@1.5.18 add jlevy/simple-modern-uv --skill simple-modern-uv --yes
 ```
 
 > Use the simple-modern-uv skill to start a new Python project called acme-widgets.
@@ -242,11 +243,12 @@ One-level references own each procedure.
 it covers: dynamic version resolving to `0.0.0` (no git tag yet; first tag must exceed
 any published PyPI version), flat→`src/` layout moves (and how to stay flat if
 insisted), `requires-python` floor conflicts, basedpyright erupting on legacy code
-(start from the template’s relaxed toggles, ratchet later; existing `# type: ignore`
-comments still work), Poetry caret-spec conversion and `poetry.lock`/old-CI cleanup,
-codespell flagging legacy prose (`ignore-words-list`), and `uv sync` Python-version
-failures (`uv python install`, `.python-version`). The list grows from real migration
-reports.
+(start from the template’s relaxed toggles, ratchet later; convert mypy `# type: ignore`
+comments to rule-qualified `# pyright: ignore[rule]` or temporarily set
+`enableTypeIgnoreComments = true`), Poetry caret-spec conversion and
+`poetry.lock`/old-CI cleanup, codespell flagging legacy prose (`ignore-words-list`), and
+`uv sync` Python-version failures (`uv python install`, `.python-version`). The list
+grows from real migration reports.
 
 Design rules (per `tbd guidelines cli-agent-skill-patterns`):
 
@@ -404,16 +406,23 @@ See the
 and the maintained [uv changes research](../../research/research-uv-changes.md).
 
 **2026-12-14 follow-up (v0.6.0):** advances the frozen toolchain to uv 0.13.10
-(requiring `>=0.13.0,<0.14`), Python 3.11–3.15, `astral-sh/setup-uv v10.4.0` with
+(requiring `>=0.13.10,<0.14`), Python 3.11–3.15, `astral-sh/setup-uv v10.4.0` with
 `require-checksums: true`, Hatchling 1.33.0, uv-dynamic-versioning 0.14.1, Ruff
-`>=0.17.6`, BasedPyright `>=1.40.2`, pytest `>=9.2.0`, Copier `9.19.1`, Flowmark
-`0.4.0`, and `skills@1.9.1`. Applies modern `ci-and-gates-rules` and
-`release-engineering-rules`: PR-only cancelling concurrency, explicit job timeouts,
-default-branch-only cache saves, three-job `validate → build → publish` OIDC release
-pipeline (`cache-mode: none`, `queue: max`, `environment: pypi`, wheel smoke test),
-explicit Hatch sdist allowlist, `make check`, tightened `E402`/BasedPyright ignore
-defaults, tested Python CI gate scripts with negative probes, `publish-preflight`, and
-direct multi-release `update-path` tests (`v0.5.0`, `v0.4.0`, `v0.2.20`). See the
+`>=0.17.6`, BasedPyright `>=1.40.2`, pytest `>=9.2.0`, Copier `9.19.1`, and Flowmark
+`0.4.0`, while retaining `skills@1.5.18` (rejecting `skills@1.9.1` because its
+transitive `tar@7.5.24` dependency carries 22 active OSV advisories; follow-up tracked
+in `smu-63md`). Applies modern `ci-and-gates-rules` and `release-engineering-rules`:
+`uv.toml` as the single source of truth via `UV_CONFIG_FILE`, PR-only cancelling
+concurrency, explicit job timeouts, default-branch-only cache saves, a parallel
+`package` job in generated `ci.yml`, a three-job `validate → build → publish` OIDC
+release pipeline (`cache-mode: none`, `queue: max`, `environment: pypi`, locked isolated
+wheel and `console_scripts` smoke test, `artifact-ids` and SHA-256 verification, and
+`UV_NO_CONFIG: "1"` on checkout-free `publish`), explicit Hatch sdist allowlist,
+verify-only `make check`, tightened `E402` and BasedPyright ignore-comment defaults
+(`"error"`), tested Python CI gate scripts (46 unit tests, BasedPyright over all 4
+files), `publish-preflight`, and direct multi-release `update-path` tests (`v0.5.0`,
+`v0.4.0`, `v0.2.20` with `--conflict rej` and inline conflict-marker checks).
+See the
 [v0.6.0 supply-chain manifest](../../research/research-v0.6.0-supply-chain-manifest.md)
 and the maintained [uv changes research](../../research/research-uv-changes.md).
 
@@ -523,7 +532,9 @@ The June 2026 design review began with uv 0.11.20 and produced the initial decis
 D6 and D7. The maintained [uv changes research](../../research/research-uv-changes.md)
 now owns the version timeline and current recommendations; the
 [v0.5.0 supply-chain manifest](../../research/research-v0.5.0-supply-chain-manifest.md)
-owns the 2026-08-14 dependency freeze and provenance record.
+(2026-08-14) and
+[v0.6.0 supply-chain manifest](../../research/research-v0.6.0-supply-chain-manifest.md)
+(2026-12-14) own the frozen dependency and provenance records.
 Keeping those details out of this implementation spec keeps the current version guidance
 in one maintained place.
 

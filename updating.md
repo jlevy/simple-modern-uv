@@ -77,6 +77,7 @@ packages = [
     "uv", "copier", "flowmark-rs", "pytest", "pytest-sugar", "ruff",
     "codespell", "rich", "basedpyright", "funlog", "hatchling",
     "uv-dynamic-versioning",
+    "PyYAML",  # repo CI gate scripts only
 ]
 now = dt.datetime.now(dt.timezone.utc)
 cutoff = now - dt.timedelta(days=14)
@@ -177,9 +178,9 @@ subsequent patch releases without being yanked.
 Generated `uv.toml` enforces a 14-day cool-off window (the pinned uv accepts the
 relative duration `"14 days"` directly); the generated Makefile and CI select `uv.toml`
 explicitly via `UV_CONFIG_FILE`, and the repository Makefile and CI set
-`UV_EXCLUDE_NEWER` (since this template repository has no root `uv.toml`).
-Keep `uv.toml` as the single source of truth for generated projects; environment
-variables remain explicit per-invocation overrides.
+`UV_EXCLUDE_NEWER` (since this template repository has no root `uv.toml`). Keep
+`uv.toml` as the single source of truth for generated projects; environment variables
+remain explicit per-invocation overrides.
 
 For every changed direct dependency or executable tool, verify the canonical repository
 and maintainer, inspect the release notes and relevant source changes in the selected
@@ -192,9 +193,10 @@ approve the graph.
 
 A human-approved cooling-off exception (including a recorded first-party maintainer
 exemption) is package-specific, not ecosystem-wide.
-For uv, put an absolute or `false` `exclude-newer-package` entry in `uv.toml`, resolve
-only that package with
-`UV_CONFIG_FILE="$PWD/uv.toml" uv lock --upgrade-package package-name`, and commit
+For uv, put a timestamped `exclude-newer-package` cutoff
+(`package-name = "YYYY-MM-DDTHH:MM:SSZ"`) in `uv.toml` for a temporary third-party
+exception—or `false` only for a standing first-party exemption—resolve only that package
+with `UV_CONFIG_FILE="$PWD/uv.toml" uv lock --upgrade-package package-name`, and commit
 `uv.toml` with `uv.lock` so `--locked` CI reproduces the exact resolution.
 Remove a time-bounded third-party exception and relock after the release clears the
 normal window.
@@ -211,7 +213,9 @@ In the template repo, update these files as needed:
 
 - **Dev dependency lower bounds** in `template/pyproject.toml.jinja` (these are `>=`
   floors, not exact pins; CI enforces the cool-off via `uv.toml` selected by
-  `UV_CONFIG_FILE`)
+  `UV_CONFIG_FILE`—do not set `UV_EXCLUDE_NEWER` in generated workflows or
+  `template/Makefile`, because an environment variable silently overrides a stricter
+  `exclude-newer` in `uv.toml`)
 - **Build backend pins** in both `[build-system].requires` and the locked `build`
   dependency group. Keep the generated non-isolated build path in sync so release
   artifacts use the lockfile-resolved graph
@@ -246,10 +250,13 @@ In the template repo, update these files as needed:
   `before` cutoff, disable lifecycle scripts, and record registry integrity/provenance
 - **Safe-default Makefile paths**: keep the 14-day default on install, upgrade, format,
   and build commands, while preserving an explicit per-invocation override
-- **The project-level uv policy**: keep `exclude-newer = "14 days"` in `uv.toml` and
-  select that file explicitly with absolute `UV_CONFIG_FILE` in the Makefile and CI, so
-  direct standard workflows keep the cool-off without merging ambient user settings into
-  `uv.lock`
+- **The project-level uv policy**: keep `required-version = ">=0.13.10,<0.14"` and
+  `exclude-newer = "14 days"` in `uv.toml` and select that file explicitly with absolute
+  `UV_CONFIG_FILE` in the generated Makefile and `ci.yml`, so standard workflows keep
+  the cool-off without merging ambient user settings into `uv.lock`. In `publish.yml`,
+  scope `UV_CONFIG_FILE` to `jobs.validate` and `jobs.build` only, and set
+  `UV_NO_CONFIG: "1"` on the checkout-free `jobs.publish` job (which has no `uv.toml` on
+  disk and would fail closed if `UV_CONFIG_FILE` were inherited)
 - Review the [uv changes research](docs/project/research/research-uv-changes.md) and
   [type-checker research](docs/project/research/research-python-type-checkers.md) for
   new tooling changes the template should adopt or explicitly decline
@@ -290,7 +297,7 @@ and `ci-scripts-test` jobs enforce the same commands):
 
 ```shell
 make format        # auto-format all Markdown docs, including *.md*.jinja templates
-make check         # verify-only gate: format-check + CI gate unit tests & YAML checks
+make check         # verify-only gate: format-check, CI gate unit tests, and YAML checks
 ```
 
 This runs the pinned `uvx flowmark-rs@0.4.0 --auto` from the top-level `Makefile`, which

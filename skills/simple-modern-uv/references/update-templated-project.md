@@ -34,7 +34,8 @@ Add reviewed `--data key=value` arguments for missing answers or intentional cha
 Use a specific `--vcs-ref` when the user requests a pinned template release.
 
 Inspect the complete diff.
-Resolve every `*.rej` file and conflict marker while preserving the project’s intent.
+Resolve every inline conflict marker (Copier’s default) and any `*.rej` file (when
+running with `--conflict rej`) while preserving the project’s intent.
 Check the template release notes, but treat the actual rendered diff as the change under
 review.
 
@@ -44,19 +45,20 @@ review.
   Ruff, BasedPyright, sdist, or CI rules than the template, keep the project’s stricter
   configuration instead of relaxing it back to the template defaults.
 - **When the template tightens defaults:** Dropping a Ruff ignore (such as `E402`) or
-  re-enabling a BasedPyright check (such as `reportIgnoreCommentWithoutRule` and
-  `reportUnnecessaryTypeIgnoreComment`) applies cleanly to updating projects and can
-  surface existing violations on `make check`. Fix genuine issues first; if a legacy
-  module needs a temporary deferral, narrow the suppression to the affected file or rule
-  and add a comment with a tracker ID so it ratchets out later, rather than loosening
-  the project-wide floor silently.
+  enforcing BasedPyright checks (such as `reportIgnoreCommentWithoutRule = "error"` and
+  `reportUnnecessaryTypeIgnoreComment = "error"`) applies cleanly to updating projects
+  and can surface existing violations on `make check`. Fix genuine issues first; if a
+  legacy module needs a temporary deferral, narrow the suppression to the affected file
+  or rule and add a comment with a tracker ID so it ratchets out later, rather than
+  loosening the project-wide floor silently.
   See [faq.md](faq.md).
 - **Remove legacy `UV_NO_CONFIG` workarounds:** Once the update supplies `uv.toml` and
   explicit `UV_CONFIG_FILE` settings, remove any legacy `UV_NO_CONFIG` environment
-  variables or wrappers.
-  Those workarounds disable the checked-in `uv.toml` policy that now owns
+  variables or wrappers from local workflows and checkout-based CI jobs.
+  Those workarounds disable the checked-in `uv.toml` policy that owns
   `required-version`, `exclude-newer`, and package-scoped `exclude-newer-package`
-  exceptions.
+  exceptions. Keep `UV_NO_CONFIG: "1"` only on checkout-free jobs such as `jobs.publish`
+  in `publish.yml` that have no `uv.toml` on disk.
 - **Trusted Publisher environment:** If `publish.yml` upgraded to the three-job
   `validate → build → publish` pipeline with `environment: pypi`, create the `pypi`
   environment in GitHub repository settings and bind the project’s PyPI Trusted

@@ -35,8 +35,8 @@ and provenance.
   default. **`uv format` introduced** (preview; delegates to a pinned Ruff).
 - **0.9.x (Oct 2025–Feb 2026)**: default Python bumped to **3.14** (3.14.0 final, Oct
   2025); free-threaded 3.14+ usable without opt-in.
-  As of 0.9.17, `UV_EXCLUDE_NEWER` accepts relative durations like `"14 days"` (the
-  template’s CI relies on this).
+  As of 0.9.17, `exclude-newer` and `UV_EXCLUDE_NEWER` accept relative durations like
+  `"14 days"` (generated `uv.toml` and repo CI rely on this).
 - **0.10.x (Feb–Mar 2026)**: `uv python upgrade`, `uv add --bounds`, and
   `uv workspace list/dir` stabilized.
   `uv venv` requires `--clear` to overwrite.
@@ -65,11 +65,12 @@ and provenance.
   - **0.13.2–0.13.8**: honors `--exclude-newer` even when a newer wheel is cached,
     honors per-index `exclude-newer-package`, deduplicates aliased OSV records in
     `uv audit`, and drops Python 3.9/3.10 Docker images.
-  - **0.13.10 (2026-11-24)**: addresses **GHSA-vjvj-3m3f-fgmm**, validates that
-    dependency requirements in `uv.lock` match locked versions, explains *why* `uv.lock`
-    needs updating when `--locked` rejects it, reports missing lockfile entries, and
-    rejects wheels whose ZIP data descriptor and central directory disagree on
-    compressed size.
+  - **0.13.10 (2026-11-24)**: addresses **GHSA-vjvj-3m3f-fgmm** and
+    **GHSA-hq85-5cpj-mr62** (updates bundled root certificates via `webpki-root-certs`
+    1.0.12 to remove the compromised emSign root CA), validates that dependency
+    requirements in `uv.lock` match locked versions, explains *why* `uv.lock` needs
+    updating when `--locked` rejects it, reports missing lockfile entries, and rejects
+    wheels whose ZIP data descriptor and central directory disagree on compressed size.
 - **0.13.11–0.13.15 (Dec 2026, deferred inside 14-day cool-off)**:
   - **0.13.13**: improved `exclude-newer-package` lockfile reuse and tighter cutoff
     validation; prevented registries from requesting Sigstore signing credentials during
@@ -95,13 +96,19 @@ sources when updating this document.)
    release builds install `--only-group build` and run `--no-build-isolation` so
    `uv.lock` governs the build graph.
 2. **Keep resolution policy in a checked-in `uv.toml`** (adopted):
-   `required-version = ">=0.13.0,<0.14"` aligns local lockfile writes with the pinned CI
-   uv 0.13 minor line, and `exclude-newer = "14 days"` sets the balanced supply-chain
-   default. Package-scoped exceptions use `exclude-newer-package` in `uv.toml` so the
-   global gate stays active and `--locked` CI reproduces the resolution.
-   The Makefile and CI select `UV_CONFIG_FILE` by absolute path (`$(CURDIR)/uv.toml` /
-   `${{ github.workspace }}/uv.toml`) so steps running in another working directory
-   never lose the project policy or merge ambient user config.
+   `required-version = ">=0.13.10,<0.14"` aligns local lockfile writes with the
+   security-patched CI uv 0.13.10 floor, and `exclude-newer = "14 days"` sets the
+   balanced supply-chain default.
+   Package-scoped exceptions use `exclude-newer-package` in `uv.toml` (timestamped
+   cutoffs for temporary third-party exceptions; `false` only for standing first-party
+   exemptions) so the global gate stays active and `--locked` CI reproduces the
+   resolution. The Makefile and CI select `UV_CONFIG_FILE` by absolute path
+   (`$(CURDIR)/uv.toml` / `${{ github.workspace }}/uv.toml`) without setting a
+   workflow-level `UV_EXCLUDE_NEWER` override, so `uv.toml` remains the single source of
+   truth without merging ambient user config or silently downgrading stricter project
+   cooldowns. In `publish.yml`, `UV_CONFIG_FILE` is scoped to `jobs.validate` and
+   `jobs.build` only; the checkout-free `jobs.publish` job sets `UV_NO_CONFIG: "1"`
+   because no `uv.toml` exists on disk.
 3. **Adopt Python 3.15 in CI and classifiers** (adopted in v0.6.0). Python 3.15 is final
    (3.15.2) and uv 0.13’s default stable Python; Hatchling 1.33.0 and Ruff 0.17.6
    support it natively.
@@ -123,8 +130,9 @@ sources when updating this document.)
    and enforce workflow-level `cache-mode: none` plus `enable-cache: false` in
    `publish.yml`.
 6. **Keep `devtools/lint.py` over `uv format`/`uv check`** (decision).
-   One verify-only entry point (`make check` → `devtools/lint.py --check` + `pytest`)
-   runs codespell, Ruff lint, Ruff format, BasedPyright, and pytest together.
+   One verify-only entry point (`make check`: `uv lock --check`,
+   `devtools/lint.py --check`, and `pytest`) runs lock verification, codespell, Ruff
+   lint, Ruff format, BasedPyright, and pytest together.
    Re-evaluate `ty 1.x` separately once it clears the 14-day cool-off (see the
    [type-checker research doc](research-python-type-checkers.md)).
 

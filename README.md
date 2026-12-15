@@ -14,11 +14,12 @@ Appropriately enough, the comic is out of date.)
 
 **simple-modern-uv** is a minimal, modern **Python project template** for new projects
 (Python 3.11–3.15) based on [**uv**](https://docs.astral.sh/uv/). This template aims to
-be a good base for serious work but also simple so it’s an easy option for any small
-project, like an open source library or tool.
-It can also upgrade an existing project to a modern setup: uv, ruff, BasedPyright, and
-GitHub Actions, or add only the practices that fit without forcing a full migration.
-The [agent skill](#use-with-any-coding-agent) handles each adoption path.
+be a solid base for serious work—with locked builds, strict lint and type checks,
+supply-chain hardening, and isolated OIDC PyPI publishing—while staying simple enough
+for any small open-source library or CLI tool.
+It can also upgrade an existing project to a modern setup (uv, ruff, BasedPyright,
+pytest, and GitHub Actions) or add only the practices that fit without forcing a full
+migration. The [agent skill](#use-with-any-coding-agent) handles each adoption path.
 
 ## Use with Any Coding Agent
 
@@ -114,8 +115,8 @@ exciting. But the advantages of uv have become too numerous to ignore.
 [This article](https://www.bitecode.dev/p/a-year-of-uv-pros-cons-and-should) (Feb 2025)
 has a good overview.
 
-This is the template I now use myself as I have been migrating from Poetry to uv for
-several projects. It’s new but it’s working well.
+This is the template I use myself across Python libraries and CLI tools after migrating
+from Poetry to uv.
 
 ## But I Don’t Like Templates
 
@@ -130,9 +131,10 @@ I looked at [other templates](#alternatives) but wanted one that was modern and 
 right” but *absolutely as simple as possible*. Few existing templates seem to be both
 simple and use the newest generation of tools and best practices.
 
-The template is short enough to read and understand in about 10 minutes.
-It’s **only ~300 lines of code** so you can just look at it, use it, and change what you
-want without fuss.
+The template stays small enough to read end to end: **~330 lines** across
+`pyproject.toml`, `uv.toml`, `Makefile`, and `devtools/lint.py`, plus **~610 lines** of
+heavily commented GitHub Actions CI and PyPI release workflows (~940 lines total), so
+you can inspect every setting and change what you want without fuss.
 
 Because this template is minimal, you can always start with it and then pull in other
 tools and features if you want them.
@@ -164,39 +166,50 @@ I put a few more thoughts on why a workflow like this is underrated in
 
 simple-modern-uv uses the tools I’ve come to think are best for new projects:
 
-- [**uv**](https://github.com/astral-sh/uv) for project setup and dependencies.
-  There is also a simple makefile for dev workflows, but it simply is a convenience for
-  running uv commands.
+- [**uv**](https://github.com/astral-sh/uv) (0.13.x) for Python versions, dependencies,
+  and reproducible lockfiles (`uv.lock`), configured via a checked-in `uv.toml` (single
+  source of truth for `required-version` and the 14-day `exclude-newer` supply-chain
+  cooldown). A thin `Makefile` wraps common workflows, including a verify-only
+  `make check` handoff gate (`uv lock --check`, lint checks, and pytest) matching CI.
 
-- [**ruff**](https://github.com/charliermarsh/ruff) for modern linting and formatting.
-  Previously, [black](https://github.com/psf/black) was the definitive formatting tool,
-  but ruff now handles linting and fast, black-compatible formatting.
+- [**ruff**](https://github.com/charliermarsh/ruff) for fast linting and
+  black-compatible formatting (including `E`, `F`, `UP`, `B`, and `I` import sorting,
+  with `extend-exclude = ["*.md"]` so Markdown stays cleanly separated).
 
-- [**GitHub Actions**](https://github.com/actions/setup-python) for CI and publishing
-  workflows.
+- [**GitHub Actions**](https://docs.github.com/en/actions) CI with full-SHA-pinned
+  actions, `require-checksums: true` on `setup-uv`, a Python 3.11–3.15 test matrix,
+  `--locked` installs, default-branch-only cache saves, PR-cancelling concurrency, and a
+  parallel `package` job that builds from the locked `build` dependency group and
+  smoke-tests the wheel and console scripts in an isolated environment on every PR.
 
-- [**Dynamic versioning**](https://github.com/ninoseki/uv-dynamic-versioning/) so
-  release and package publication is as simple as creating a tag/release on GitHub (no
-  machinery needed to manually bump versions and commit files every release).
+- [**Dynamic versioning**](https://github.com/ninoseki/uv-dynamic-versioning/) with
+  Hatchling and an explicit sdist allowlist (`src/`, `tests/`, `docs/`, `README.md`,
+  `LICENSE`) so releases are driven directly from Git tags without manually bumping
+  version files or leaking repository-management files into published tarballs.
 
-- Workflows for **packaging and publishing to PyPI** with uv.
-  This has always been more confusing than it should be.
-  The
-  [official docs](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
-  about packaging are several pages long, and then even
-  [toy tutorials](https://realpython.com/pypi-publish-python-package/) about publishing
-  are even longer. This template makes all of that basically automatic with uv, GitHub
-  Actions, and dynamic versioning.
+- **Hardened PyPI publishing** with uv and OIDC Trusted Publishing (no API tokens).
+  The official
+  [packaging](https://packaging.python.org/en/latest/tutorials/packaging-projects/) and
+  [publishing](https://realpython.com/pypi-publish-python-package/) guides are long and
+  easy to misconfigure; this template ships a three-job `validate → build → publish`
+  workflow (`environment: pypi`, `cache-mode: none`, `queue: max`) that checks Git tag
+  and PEP 440 pre-release consistency, builds once offline from locked build
+  dependencies, smoke-tests the wheel outside the source tree, verifies SHA-256
+  checksums across jobs, and isolates the PyPI OIDC credential in a checkout-free
+  `publish` job.
 
-- Type checking with [**BasedPyright**](https://github.com/detachhead/basedpyright).
-  (See below for more on this.)
+- Type checking with [**BasedPyright**](https://github.com/detachhead/basedpyright),
+  configured to fail on unqualified or obsolete ignore comments
+  (`reportIgnoreCommentWithoutRule = "error"`,
+  `reportUnnecessaryTypeIgnoreComment = "error"`) while relaxing the noisiest strict
+  rules. (See below for more on this.)
 
-- [**Pytest**](https://github.com/pytest-dev/pytest) for tests (with the excellent
-  plugin [**pytest-sugar**](https://github.com/Teemu/pytest-sugar) for faster errors and
-  nicer output).
+- [**Pytest**](https://github.com/pytest-dev/pytest) for tests (with
+  [**pytest-sugar**](https://github.com/Teemu/pytest-sugar) for readable failure output
+  and `tmp_path_retention_policy = "failed"` to keep temp directories clean).
 
 - [**codespell**](https://github.com/codespell-project/codespell) for drop-in spell
-  checking.
+  checking across code and starter docs (`README.md`, `AGENTS.md`, and `docs/`).
 
 ## Starter Docs
 
@@ -211,6 +224,11 @@ The template includes a few **starter docs** for you, collaborators, and users:
 - [development.md](https://github.com/jlevy/simple-modern-uv/blob/main/template/docs/development.md.jinja)
   covers basic developer workflows.
 
+- [AGENTS.md](https://github.com/jlevy/simple-modern-uv/blob/main/template/AGENTS.md.jinja)
+  (and
+  [CLAUDE.md](https://github.com/jlevy/simple-modern-uv/blob/main/template/CLAUDE.md))
+  give coding agents the project’s build, lint, test, and dependency conventions.
+
 - [publishing.md](https://github.com/jlevy/simple-modern-uv/blob/main/template/docs/%7B%25%20if%20publish_to_pypi%20%25%7Dpublishing.md%7B%25%20endif%20%25%7D.jinja)
   covers how to publish your project to PyPI.
 
@@ -219,7 +237,7 @@ especially because the
 [official Python docs](https://packaging.python.org/en/latest/guides/section-build-and-publish/)
 cover older and more complex workflows.
 Be sure to check `publishing.md` for a modern and simple way that uses uv and GitHub
-actions.
+Actions.
 
 You can edit or delete these, but typically it’s sufficient to just edit the README.md.
 It helps to have the others in separate files so they get updated whenever you update
@@ -242,8 +260,8 @@ And it has a newer extension and fork called
 All of these work in build systems.
 But this is a choice not just of build tooling: it is far preferable to have your type
 checker warnings align with your IDE warnings.
-With the rises of AI-powered IDEs like Cursor and Windsurf that are VSCode extensions,
-it seems like type checking support as a VSCode-compatible extension is essential.
+With the rise of AI-assisted IDEs like Cursor and Windsurf built as VSCode forks, type
+checking support as a VSCode-compatible extension matters.
 
 However, Microsoft’s popular
 [Mypy VSCode extension](https://marketplace.visualstudio.com/items?itemName=ms-python.mypy-type-checker)
@@ -265,14 +283,13 @@ So I have now switched this template to use BasedPyright.
 Two newer Rust type checkers are worth watching:
 [**ty**](https://github.com/astral-sh/ty) (from Astral, the makers of uv and ruff) and
 [**Pyrefly**](https://pyrefly.org/) (from Meta).
-Both are dramatically faster than Mypy or Pyright and ship open-source language servers
-for VSCode, Cursor, PyCharm, Neovim, and other editors.
+Both are 10–60x faster than Mypy or Pyright and ship open-source language servers for
+VSCode, Cursor, PyCharm, Neovim, and other editors.
 `ty` reached stable [1.0.0](https://github.com/astral-sh/ty/releases/tag/1.0.0) in
 December 2026, raising its typing-spec conformance to ~95% and adding built-in support
 for Pydantic, Django, attrs, and pytest.
-For this release the template stays on BasedPyright (`1.40.x`) while `ty 1.x` clears the
-14-day supply-chain cool-off and undergoes end-to-end validation on real downstream
-projects, and this default will be re-evaluated in the next cycle.
+Currently the template stays on BasedPyright (`1.40.x`) while `ty 1.x` completes
+supply-chain cool-off and downstream validation on real projects.
 For the full comparison and conformance data behind this, see the
 [type-checker research doc](docs/project/research/research-python-type-checkers.md).
 
@@ -396,8 +413,16 @@ If you use Option 1 or Option 2 or if you pick Option 3 and correctly fill in yo
 updates to this template at any time.
 
 When `.copier-answers.yml` records your project values, you can
-[update your project](https://copier.readthedocs.io/en/latest/updating/) to reflect any
-changes to this template by running `copier update`.
+[update your project](https://copier.readthedocs.io/en/latest/updating/) directly to the
+latest template revision with:
+
+```shell
+uvx --exclude-newer "14 days" copier@9.19.1 update --defaults --skip-answered
+```
+
+See
+[update-templated-project.md](skills/simple-modern-uv/references/update-templated-project.md)
+for reconciling new template questions, local adaptations, and tightened lint defaults.
 
 ## Alternatives
 
@@ -416,8 +441,8 @@ migrate projects to uv.
 
 Previously, [Poetry](https://python-poetry.org/docs/basic-usage/) was probably the best
 modern tool for managing dependencies.
-It is not as new as uv and arguably more mature (it just hit version 2.0). In fact, this
-template is based on my earlier Poetry template,
+It is older than uv and widely established (version 2.x). In fact, this template is
+based on my earlier Poetry template,
 [simple-modern-poetry](https://github.com/jlevy/simple-modern-poetry).
 
 Another great resource to check is
@@ -448,17 +473,18 @@ follows:
   such as `"14 days"`; this template sets it in generated `uv.toml`, and standard
   Makefile and CI workflows select that checked-in file explicitly via `UV_CONFIG_FILE`
   so ambient user settings cannot make `uv.lock` nonportable or downgrade stricter
-  project cooldowns.
-  Keep approved fresh-release exceptions package-scoped in `uv.toml` via
-  `exclude-newer-package` so the global gate stays intact.
+  project cooldowns. Keep approved fresh-release exceptions package-scoped in `uv.toml`
+  via `exclude-newer-package` so the global gate stays intact.
 
 - **Vet what you add:** Only add dependencies you can verify upstream, and prefer a
   little well-tested first-party code over pulling in an unnecessary dependency.
 
-- **Pin, lock, and isolate publishing:** Commit your `uv.lock`, pin GitHub Actions to
-  full commit SHAs with `require-checksums: true` on `setup-uv`, keep release workflows
-  at `cache-mode: none`, and isolate PyPI OIDC credentials in a dedicated `publish` job
-  bound to `environment: pypi` with no repository checkout.
+- **Pin, lock, and isolate publishing:** Commit your `uv.lock`, build distributions
+  offline from the locked `build` dependency group (`--no-build-isolation --offline`),
+  pin GitHub Actions to full commit SHAs with `require-checksums: true` on `setup-uv`,
+  keep release workflows at `cache-mode: none`, verify `dist/` SHA-256 digests across
+  jobs, and isolate PyPI OIDC credentials in a dedicated `publish` job bound to
+  `environment: pypi` with no repository checkout (`UV_NO_CONFIG: "1"`).
 
 See [updating.md](updating.md#supply-chain-hygiene) for how this template applies these.
 

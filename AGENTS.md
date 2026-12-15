@@ -110,8 +110,9 @@ make check
 ## Conventions and Patterns
 
 - Follow the [supply-chain rules](updating.md#supply-chain-hygiene): 14-day cooling-off
-  before adopting new releases, pinned tool versions, and `UV_EXCLUDE_NEWER` in
-  workflows.
+  before adopting new releases, pinned tool versions, `uv.toml` selected via
+  `UV_CONFIG_FILE` in generated projects, and `UV_EXCLUDE_NEWER` in this repo’s own
+  Makefile and CI.
 - Markdown is formatted with flowmark via `make format`; run it before committing doc
   changes.
 - Docs follow common-doc-guidelines (see footer comments in each doc).

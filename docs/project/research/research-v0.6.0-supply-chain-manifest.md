@@ -20,16 +20,17 @@ Per maintainer authorization in this cycle, first-party packages maintained by `
 cleared the cutoff).
 
 The candidate is numbered **v0.6.0** per `updating.md`’s minor/patch rule because it
-changes the rendered shape and defaults (three-job `publish.yml`, explicit Hatchling
-sdist allowlist, rendered `docs/publishing.md`, `make check`, Python 3.15 matrix, and
-tightened `E402`/BasedPyright ignore-comment defaults).
-No Copier question keys change; existing `.copier-answers.yml` files remain valid.
+changes the rendered shape and defaults (parallel `package` job in `ci.yml`, three-job
+`publish.yml`, explicit Hatchling sdist allowlist, rendered `docs/publishing.md`,
+`make check`, Python 3.15 matrix, and tightened `E402`/BasedPyright ignore-comment
+defaults). No Copier question keys change; existing `.copier-answers.yml` files remain
+valid.
 
 ## Frozen Python and Tool Candidates
 
 | Component | Prior declaration | Frozen decision | Published (UTC) | Source and rationale |
 | --- | --- | --- | --- | --- |
-| uv | 0.12.0 | **Update to [0.13.10](https://github.com/astral-sh/uv/releases/tag/0.13.10)** | 2026-11-24 | Newest eligible Astral release; addresses GHSA-vjvj-3m3f-fgmm, defaults to Python 3.15, validates locked requirements, and explains `--locked` mismatches |
+| uv | 0.12.0 | **Update to [0.13.10](https://github.com/astral-sh/uv/releases/tag/0.13.10)** | 2026-11-24 | Newest eligible Astral release; addresses GHSA-vjvj-3m3f-fgmm and GHSA-hq85-5cpj-mr62 (emSign CA removal via `webpki-root-certs 1.0.12`), defaults to Python 3.15, validates locked requirements, and explains `--locked` mismatches (`required-version = ">=0.13.10,<0.14"`) |
 | Copier | 9.17.0 | **Update to [9.19.1](https://github.com/copier-org/copier/releases/tag/v9.19.1)** | 2026-10-13 | Latest release; Windows SCP trust-check fix, Git <2.43.1 compatibility, and multi-pattern excludes |
 | Flowmark | 0.3.2 | **Update to [0.4.0](https://github.com/jlevy/flowmark-rs/releases/tag/v0.4.0)** | 2026-09-04 | Latest canonical first-party release (also clears 14-day cutoff); source-exact Markdown preservation |
 | pytest | >=9.1.1 | **Raise to [>=9.2.0](https://github.com/pytest-dev/pytest/releases/tag/9.2.0)** | 2026-10-27 | Latest release; stricter `-c` and plugin-import exit codes; `tmp_path_retention_policy = "failed"` preserved |
@@ -42,7 +43,7 @@ No Copier question keys change; existing `.copier-answers.yml` files remain vali
 | Hatchling | 1.31.0 | **Pin [1.33.0](https://github.com/pypa/hatch/releases/tag/hatchling-v1.33.0)** | 2026-10-28 | Latest release; official Python 3.15 support and core metadata 2.5 |
 | uv-dynamic-versioning | 0.14.0 | **Pin [0.14.1](https://github.com/ninoseki/uv-dynamic-versioning/releases/tag/v0.14.1)** | 2026-08-18 | Latest release; removes monkeypatch |
 | PyYAML (repo CI only) | — | **Pin 6.0.4** | 2026-11-20 | Latest eligible release; powers `.github/scripts/check_workflows.py` in this repo’s own CI and Makefile only |
-| skills installer | 1.5.18 | **Update to [1.9.1](https://github.com/vercel-labs/skills/releases/tag/v1.9.1)** | 2026-11-27 | Newest eligible release; atomic lockfile writes and agent-detection fixes; requires Node >=22.20 (Node 18/20 are EOL) |
+| skills installer | 1.5.18 | **Keep [1.5.18](https://github.com/vercel-labs/skills/releases/tag/v1.5.18)** | 2026-07-16 | Retained: 2-package graph has 0 OSV advisories and preserves Node >=18; eligible 1.5.21–1.9.1 pull in `tar@7.5.24` (22 active OSV advisories), fixed only in `skills@1.11.0` (tracked in `smu-63md`) |
 | skills-ref | 0.1.5 | Keep 0.1.5 | 2025-12-27 | Already latest |
 | get-tbd (repo only) | 0.1.29 (`f04`) | **Update to 0.14.0 (`f08`)** | 2026-12-09 | Explicit first-party (`jlevy`) cool-off exemption; migrates repo integration to `f08`, adds Antigravity hooks, and upstreams the `gh auth status` fix |
 
@@ -68,11 +69,25 @@ The downloaded archive matched that SHA-256 and passed
 
 ## Provenance and Advisory Results
 
-- Batch OSV queries (`https://api.osv.dev/v1/querybatch`) returned **0 advisories** for
-  every selected direct PyPI and npm version (including `PyYAML 6.0.4`).
-- `uv audit --locked --preview-features audit-command` on the rendered project’s
-  25-package lockfile (24 third-party packages plus the project package) reported no
-  known vulnerabilities and no adverse project statuses.
+- `uv audit --locked --config-file uv.toml --preview-features audit-command` on the
+  rendered project’s 25-package `uv.lock` (24 third-party packages plus the project
+  package) reported **0 advisories** and no adverse project statuses.
+- Batch OSV queries (`https://api.osv.dev/v1/querybatch`) across the **complete resolved
+  transitive dependency graph** under the frozen cutoff returned **0 advisories** for
+  every adopted executable tool:
+  - `skills@1.5.18` (npm, 2 packages, 0 advisories)
+  - `skills-ref@0.1.5` (npm, 4 packages, 0 advisories)
+  - `get-tbd@0.14.0` (npm, 68 packages, 0 advisories; first-party `jlevy` cool-off
+    exemption)
+  - `copier==9.19.1` (PyPI, 21 packages, 0 advisories)
+  - `flowmark-rs==0.4.0` (PyPI, 1 package, 0 advisories)
+  - `PyYAML==6.0.4` (PyPI, 1 package, 0 advisories; repo CI only)
+  - `ruff==0.17.6` (PyPI, 1 package, 0 advisories)
+  - `basedpyright==1.40.2` (PyPI, 2 packages, 0 advisories)
+- Transitive OSV review rejected `skills@1.9.1`: although the direct package had 0
+  advisories, its direct dependency `tar@^7.5.22` resolved to `tar@7.5.24` with **22
+  active OSV advisories** (21 High, 1 Moderate).
+  Retaining `skills@1.5.18` avoids `tar` entirely.
 - Reviewed PyPI source-distribution SHA-256 values:
   - `uv 0.13.10`: `30e75714a9cff3aa56281c7bf533a4e93cb5bdfcc0325d3aae54b9106460bd63`
   - `copier 9.19.1`: `3fe48c38a290c90dfa67cfc7811bc3f576c03f59d3a1e6a09a8d46c2f0403988`
@@ -89,8 +104,8 @@ The downloaded archive matched that SHA-256 and passed
   - `PyYAML 6.0.4` (repo CI only):
     `e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a`
 - Reviewed npm registry integrity and provenance:
-  - `skills@1.9.1`:
-    `sha512-apCGOld13FyVhv3282T/PmDKdtaH/UI5idOGvzAfhOEsFu5lR5ih+oaYk8QbruH8Zyxh2DgBJORnnmOpz5s1Rw==`
+  - `skills@1.5.18` (retained from the v0.5.0 manifest):
+    `sha512-WwQuqIhmS2nrn1H3HAbE2tGe7e2npc1cwMcucMKqmkBdqzm7nxzcZBTqXiHjUKhpalQLE/nNPtEdcx3QYX4TTw==`
     (npm provenance present; resolves cleanly under
     `NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z` with `NPM_CONFIG_IGNORE_SCRIPTS=true`)
   - `get-tbd@0.14.0` (first-party `jlevy` cool-off exemption):
@@ -106,8 +121,16 @@ exception:
 - `uv 0.13.11` through `0.13.15` (including `0.13.14`’s `pypi-attestations` preview)
 - `astral-sh/setup-uv v10.4.1` and `v10.4.2`
 - `ruff 0.17.7`
-- `skills 1.10.0`, `1.10.1`, and `1.11.0`
+- `skills 1.10.0`, `1.10.1`, and `1.11.0` (`1.11.0`, published 2026-12-14, upgrades
+  `tar` to `^8.1.5` and becomes eligible after 2026-12-28; tracked in bead `smu-63md`,
+  noting its Node `>=22.20.0` floor)
 - `ty 1.0.0` through `1.4.0` (2026-12-01 to 2026-12-10) and `pyrefly 1.5.1–1.5.3`
+
+Security-blocked deferrals (past cool-off, rejected on transitive advisory review):
+
+- `skills 1.5.21` through `1.9.1`: depend on `tar@^7.5.22`, which resolves to
+  `tar@7.5.24` with 22 active OSV advisories (21 High, 1 Moderate).
+  Retain `skills@1.5.18` until `skills@1.11.0` clears the 14-day cool-off (`smu-63md`).
 
 Architectural deferrals (not declined):
 
@@ -125,27 +148,39 @@ Architectural deferrals (not declined):
 
 ## Validation Summary
 
-Local verification before submitting the stacked PRs confirmed:
+Local and CI verification across Stack #40 confirmed:
 
 1. `make check` passed: `flowmark-rs@0.4.0` (including conditional `*.md*.jinja`),
-   `ruff@0.17.6` lint and format on `.github/scripts/`, 18/18 positive and negative
-   probes in `.github/scripts/test_ci_scripts.py`, YAML structural checks on repo and
-   generated workflows, and skill bundle link verification.
-   `basedpyright 1.40.2` reported 0 errors on `.github/scripts/`.
+   `ruff@0.17.6` lint (`E,F,W,I,B,UP`) and format on `.github/scripts/`,
+   `basedpyright==1.40.2` via `-p .github/scripts/pyrightconfig.json` analyzing all 4
+   source files (`Total files checked: 4`, 0 errors, 0 warnings), 46/46 positive and
+   negative unit tests in `.github/scripts/test_ci_scripts.py`, `check_workflows.py`
+   across `repo-ci`, `generated-ci`, `generated-publish`, and `parity`, and
+   `check_skill_links.py`.
 2. Fresh `default`, `no-publish-proprietary`, and `no-license` renders passed
-   `flowmark-rs@0.4.0 --auto --check .`, `make install`, `make check` (covering
-   `codespell` over `README.md` and `docs/`, Ruff, BasedPyright, and pytest),
-   `uv sync --locked --only-group build`, `uv build --no-build-isolation`, narrowed
-   sdist inspection (10.8 KiB with LICENSE, 10.3 KiB without; zero leaked
-   repository-management files), and isolated wheel smoke-installs outside the source
-   tree.
+   `flowmark-rs@0.4.0 --auto --check .`, `make install`, `make check`
+   (`uv lock --check`, `codespell` over `src/`, `tests/`, `devtools/`, `README.md`,
+   `AGENTS.md`, and `docs/`, Ruff, BasedPyright analyzing 4 source files with 0 errors,
+   and pytest),
+   `uv audit --locked --config-file uv.toml --preview-features audit-command` (24
+   third-party packages, 0 advisories), `uv sync --locked --only-group build`,
+   `uv build --clear --no-build-isolation --offline`, strict sdist allowlist validation
+   via `.github/scripts/check_sdist.py` (zero leaked repository-management files), and
+   isolated wheel and `console_scripts` smoke tests outside the source tree.
+   Verified fail-closed `required-version = ">=0.13.10,<0.14"` rejection against older
+   `uv 0.13.9`.
 3. Candidate dependencies synced and passed Ruff, BasedPyright, codespell, and pytest on
-   both Python 3.11 and Python 3.15.
-4. Direct Copier `9.19.1` updates from `v0.5.0`, `v0.4.0`, and `v0.2.20` converged with
-   fresh renders with zero `.rej` files, and the customized `v0.5.0` fixture verified
-   that local edits survive while `E402`, `reportIgnoreCommentWithoutRule`, and
-   `reportUnnecessaryTypeIgnoreComment` fail loudly until fixed.
-5. `skills@1.9.1 --version` and `skills-ref@0.1.5 validate skills/simple-modern-uv`
+   both Python 3.11 and Python 3.15 in CI (`render-test`), while `publish-preflight`
+   exercised zero-scope, checkout-free `uv publish --dry-run` under `UV_NO_CONFIG=1`,
+   `artifact-ids` hand-off, and a negative missing-`UV_CONFIG_FILE` fail-closed probe.
+4. Direct Copier `9.19.1` updates from `v0.5.0`, `v0.4.0`, and `v0.2.20` using explicit
+   `--conflict rej` plus inline conflict-marker and `git diff --check` assertions
+   converged with fresh renders with zero `.rej` files and zero conflict markers.
+   The customized `v0.5.0` fixture verified that local edits survive while `E402`,
+   `reportIgnoreCommentWithoutRule`, and `reportUnnecessaryTypeIgnoreComment` fail
+   loudly until fixed, and the `--data publish_to_pypi=false` override leg converged
+   cleanly.
+5. `skills@1.5.18 --version` and `skills-ref@0.1.5 validate skills/simple-modern-uv`
    passed under `NPM_CONFIG_IGNORE_SCRIPTS=true` and
    `NPM_CONFIG_BEFORE=2026-11-30T17:45:53Z`.
 
