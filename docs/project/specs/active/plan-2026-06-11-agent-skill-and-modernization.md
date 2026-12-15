@@ -413,15 +413,13 @@ and the maintained [uv changes research](../../research/research-uv-changes.md).
 transitive `tar@7.5.24` dependency carries 22 active OSV advisories; follow-up tracked
 in `smu-63md`). Applies modern `ci-and-gates-rules` and `release-engineering-rules`:
 `uv.toml` as the single source of truth via `UV_CONFIG_FILE`, PR-only cancelling
-concurrency, explicit job timeouts, default-branch-only cache saves, a parallel
-`package` job in generated `ci.yml`, a three-job `validate → build → publish` OIDC
-release pipeline (`cache-mode: none`, `queue: max`, `environment: pypi`, locked isolated
-wheel and `console_scripts` smoke test, `artifact-ids` and SHA-256 verification, and
-`UV_NO_CONFIG: "1"` on checkout-free `publish`), explicit Hatch sdist allowlist,
-verify-only `make check`, tightened `E402` and BasedPyright ignore-comment defaults
-(`"error"`), tested Python CI gate scripts (51 unit tests, BasedPyright over all 4
-files), `publish-preflight`, and direct multi-release `update-path` tests (`v0.5.0`,
-`v0.4.0`, `v0.2.20` with `--conflict rej` and inline conflict-marker checks).
+concurrency, explicit job timeouts, default-branch-only cache saves, a clean two-job
+`build → publish` OIDC release pipeline (`cache-mode: none`, `queue: max`,
+`environment: pypi`, `artifact-ids` hand-off, and `UV_NO_CONFIG: "1"` on checkout-free
+`publish`), explicit Hatch sdist allowlist, verify-only `make check`, tightened `E402`
+and BasedPyright ignore-comment defaults (`"error"`), compact tested Python CI gate
+scripts (BasedPyright over all 4 files), and direct multi-release `update-path` tests
+(`v0.5.0`, `v0.4.0`, `v0.2.20` with `--conflict rej` and inline conflict-marker checks).
 See the
 [v0.6.0 supply-chain manifest](../../research/research-v0.6.0-supply-chain-manifest.md)
 and the maintained [uv changes research](../../research/research-uv-changes.md).

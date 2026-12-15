@@ -20,11 +20,10 @@ Per maintainer authorization in this cycle, first-party packages maintained by `
 cleared the cutoff).
 
 The candidate is numbered **v0.6.0** per `updating.md`’s minor/patch rule because it
-changes the rendered shape and defaults (parallel `package` job in `ci.yml`, three-job
-`publish.yml`, explicit Hatchling sdist allowlist, rendered `docs/publishing.md`,
-`make check`, Python 3.15 matrix, and tightened `E402`/BasedPyright ignore-comment
-defaults). No Copier question keys change; existing `.copier-answers.yml` files remain
-valid.
+changes the rendered shape and defaults (two-job `build → publish` OIDC `publish.yml`,
+explicit Hatchling sdist allowlist, rendered `docs/publishing.md`, `make check`, Python
+3.15 matrix, and tightened `E402`/BasedPyright ignore-comment defaults).
+No Copier question keys change; existing `.copier-answers.yml` files remain valid.
 
 ## Frozen Python and Tool Candidates
 
@@ -153,8 +152,8 @@ Local and CI verification across Stack #40 confirmed:
 1. `make check` passed: `flowmark-rs@0.4.0` (including conditional `*.md*.jinja`),
    `ruff@0.17.6` lint (`E,F,W,I,B,UP`) and format on `.github/scripts/`,
    `basedpyright==1.40.2` via `-p .github/scripts/pyrightconfig.json` analyzing all 4
-   source files (`Total files checked: 4`, 0 errors, 0 warnings), 51/51 positive and
-   negative unit tests in `.github/scripts/test_ci_scripts.py`, `check_workflows.py`
+   source files (`Total files checked: 4`, 0 errors, 0 warnings), 8/8 focused positive
+   and negative unit tests in `.github/scripts/test_ci_scripts.py`, `check_workflows.py`
    across `repo-ci`, `generated-ci`, `generated-publish`, and `parity`, and
    `check_skill_links.py`.
 2. Fresh `default`, `no-publish-proprietary`, and `no-license` renders passed
@@ -170,9 +169,9 @@ Local and CI verification across Stack #40 confirmed:
    Verified fail-closed `required-version = ">=0.13.10,<0.14"` rejection against older
    `uv 0.13.9`.
 3. Candidate dependencies synced and passed Ruff, BasedPyright, codespell, and pytest on
-   both Python 3.11 and Python 3.15 in CI (`render-test`), while `publish-preflight`
-   exercised zero-scope, checkout-free `uv publish --dry-run` under `UV_NO_CONFIG=1`,
-   `artifact-ids` hand-off, and a negative missing-`UV_CONFIG_FILE` fail-closed probe.
+   both Python 3.11 and Python 3.15 in CI (`render-test`), which also exercised
+   checkout-free `uv publish --dry-run` under `UV_NO_CONFIG=1` and a negative
+   missing-`UV_CONFIG_FILE` fail-closed probe.
 4. Direct Copier `9.19.1` updates from `v0.5.0`, `v0.4.0`, and `v0.2.20` using explicit
    `--conflict rej` plus inline conflict-marker and `git diff --check` assertions
    converged with fresh renders with zero `.rej` files and zero conflict markers.

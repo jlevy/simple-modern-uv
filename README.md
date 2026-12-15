@@ -132,9 +132,10 @@ right” but *absolutely as simple as possible*. Few existing templates seem to 
 simple and use the newest generation of tools and best practices.
 
 The template stays small enough to read end to end: **~330 lines** across
-`pyproject.toml`, `uv.toml`, `Makefile`, and `devtools/lint.py`, plus **~610 lines** of
-heavily commented GitHub Actions CI and PyPI release workflows (~940 lines total), so
-you can inspect every setting and change what you want without fuss.
+`pyproject.toml`, `uv.toml`, `Makefile`, and `devtools/lint.py`, plus **~220 lines** of
+clean, commented GitHub Actions CI and PyPI release workflows (~550 lines total, with no
+inline Python in YAML), so you can inspect every setting and change what you want
+without fuss.
 
 Because this template is minimal, you can always start with it and then pull in other
 tools and features if you want them.
@@ -178,9 +179,7 @@ simple-modern-uv uses the tools I’ve come to think are best for new projects:
 
 - [**GitHub Actions**](https://docs.github.com/en/actions) CI with full-SHA-pinned
   actions, `require-checksums: true` on `setup-uv`, a Python 3.11–3.15 test matrix,
-  `--locked` installs, default-branch-only cache saves, PR-cancelling concurrency, and a
-  parallel `package` job that builds from the locked `build` dependency group and
-  smoke-tests the wheel and console scripts in an isolated environment on every PR.
+  `--locked` installs, default-branch-only cache saves, and PR-cancelling concurrency.
 
 - [**Dynamic versioning**](https://github.com/ninoseki/uv-dynamic-versioning/) with
   Hatchling and an explicit sdist allowlist (`src/`, `tests/`, `docs/`, `README.md`,
@@ -191,12 +190,10 @@ simple-modern-uv uses the tools I’ve come to think are best for new projects:
   The official
   [packaging](https://packaging.python.org/en/latest/tutorials/packaging-projects/) and
   [publishing](https://realpython.com/pypi-publish-python-package/) guides are long and
-  easy to misconfigure; this template ships a three-job `validate → build → publish`
-  workflow (`environment: pypi`, `cache-mode: none`, `queue: max`) that checks Git tag
-  and PEP 440 pre-release consistency, builds once offline from locked build
-  dependencies, smoke-tests the wheel outside the source tree, verifies SHA-256
-  checksums across jobs, and isolates the PyPI OIDC credential in a checkout-free
-  `publish` job.
+  easy to misconfigure; this template ships a concise two-job `build → publish` workflow
+  (`environment: pypi`, `cache-mode: none`, `queue: max`) that validates and builds once
+  offline from locked inputs, hands the exact artifact ID forward, and isolates the PyPI
+  OIDC credential in a checkout-free `publish` job with `UV_NO_CONFIG: "1"`.
 
 - Type checking with [**BasedPyright**](https://github.com/detachhead/basedpyright),
   configured to fail on unqualified or obsolete ignore comments

@@ -59,10 +59,10 @@ review.
   `required-version`, `exclude-newer`, and package-scoped `exclude-newer-package`
   exceptions. Keep `UV_NO_CONFIG: "1"` only on checkout-free jobs such as `jobs.publish`
   in `publish.yml` that have no `uv.toml` on disk.
-- **Trusted Publisher environment:** If `publish.yml` upgraded to the three-job
-  `validate → build → publish` pipeline with `environment: pypi`, create the `pypi`
-  environment in GitHub repository settings and bind the project’s PyPI Trusted
-  Publisher to `pypi` (see `docs/publishing.md`).
+- **Trusted Publisher environment:** If `publish.yml` upgraded to the two-job
+  `build → publish` pipeline with `environment: pypi`, create the `pypi` environment in
+  GitHub repository settings and bind the project’s PyPI Trusted Publisher to `pypi`
+  (see `docs/publishing.md`).
 
 ## Verify and Report
 
