@@ -152,7 +152,9 @@ jobs:
               "$GITHUB_WORKSPACE/.github/scripts/check_workflows.py" \
               parity "$GITHUB_WORKSPACE/.github/workflows/ci.yml" \
               .github/workflows/ci.yml .github/workflows/publish.yml
-            ! grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml
+            if grep -qE '^\s*"Private :: Do Not Upload",' pyproject.toml; then
+              echo "unexpected Private :: Do Not Upload classifier" >&2; exit 1
+            fi
           else
             test ! -e .github/workflows/publish.yml
             test ! -e docs/publishing.md
@@ -168,7 +170,9 @@ jobs:
             test -f LICENSE
           elif [ "$EXPECT_LICENSE" = "false" ]; then
             test ! -e LICENSE
-            ! grep -qE '^license = ' pyproject.toml
+            if grep -qE '^license = ' pyproject.toml; then
+              echo "unexpected license field when package_license=None" >&2; exit 1
+            fi
             grep -q "No license chosen yet" pyproject.toml
           else
             grep -q 'license = "MIT"' pyproject.toml
@@ -180,9 +184,13 @@ jobs:
           test -f .copier-answers.yml
           grep -q 'required-version = ">=0.13.10,<0.14"' uv.toml
           grep -q 'exclude-newer = "14 days"' uv.toml
-          ! grep -q '^\[tool\.uv\]' pyproject.toml
+          if grep -q '^\[tool\.uv\]' pyproject.toml; then
+            echo "unexpected [tool.uv] section in pyproject.toml" >&2; exit 1
+          fi
           grep -q 'UV_CONFIG_FILE := .*uv.toml' Makefile
-          ! grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_EXCLUDE_NEWER\b' Makefile
+          if grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_EXCLUDE_NEWER\b' Makefile; then
+            echo "unexpected UV_EXCLUDE_NEWER assignment in generated Makefile" >&2; exit 1
+          fi
           grep -q '@AGENTS.md' CLAUDE.md
           uvx --isolated --no-build --no-config flowmark-rs@0.4.0 --auto --check .
 
@@ -233,9 +241,11 @@ jobs:
               env -u UV_CONFIG_FILE UV_NO_CONFIG=1 uv publish --dry-run \
                 --trusted-publishing never --publish-url http://127.0.0.1:1/ \
                 /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl
-              ! UV_CONFIG_FILE="$SMOKE_DIR/missing-uv.toml" uv publish --dry-run \
+              if UV_CONFIG_FILE="$SMOKE_DIR/missing-uv.toml" uv publish --dry-run \
                 --trusted-publishing never --publish-url http://127.0.0.1:1/ \
-                /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl
+                /tmp/render/dist/smoke_test-0.1.0-py3-none-any.whl; then
+                echo "expected missing UV_CONFIG_FILE to fail closed" >&2; exit 1
+              fi
             fi
           )
 
@@ -288,7 +298,9 @@ jobs:
           uvx --isolated --no-build --no-config "$COPIER_SPEC" update \
             --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA"
           test "$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)" -eq 0
-          ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
+          if grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .; then
+            echo "found inline conflict markers after Copier update" >&2; exit 1
+          fi
           git diff --check
 
           uvx --isolated --no-build --no-config "$COPIER_SPEC" copy \
@@ -336,7 +348,9 @@ jobs:
             --conflict rej --defaults --skip-answered --vcs-ref="$GITHUB_SHA" \
             --data publish_to_pypi=false
           test "$(find . -path ./.git -prune -o -name '*.rej' -print | wc -l)" -eq 0
-          ! grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .
+          if grep -rnE --exclude-dir=.git '^(<{7}|={7}|>{7})' .; then
+            echo "found inline conflict markers after Copier update" >&2; exit 1
+          fi
           git diff --check
           test -f docs/architecture.md
           test ! -e .github/workflows/publish.yml
